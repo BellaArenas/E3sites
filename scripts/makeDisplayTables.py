@@ -1,0 +1,153 @@
+import os, argparse
+import numpy as np
+import pandas as pd
+
+Path_masif = '/home/fzheng/work/projects/masif/output'
+
+def checkMasifExist(model, uid):
+    if model.startswith('AF_'):
+        return os.path.isfile(Path_masif + f'/{uid}_A/pointcloud.pdb')
+    else:
+        p, c = model.split('_')
+        return os.path.isfile(Path_masif + f'/{p}{c}_{c}/pointcloud.pdb')
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--uniprot', required=True)
+    parser.add_argument('--savail', required=True)
+    parser.add_argument('--aro', required=True)
+    parser.add_argument('--sm', required=True)
+    parser.add_argument('--dom', required=True)
+    parser.add_argument('--domdef', required=True)
+    parser.add_argument('--geo', required=True)
+    args = parser.parse_args()
+    
+    # read inputs
+    df_uids = pd.read_csv(args.uniprot, sep='\t', comment='#')
+    for s in ['Uniprot', 'Symbol', 'Ubihub score']:
+        assert s in df_uids.columns
+    dict_uid_2_symbol = {row['Uniprot']:row['Symbol'] for _, row in df_uids.iterrows()}
+    
+    df_savail = pd.read_csv(args.savail, sep='\t')
+    df_savail = df_savail[df_savail['Experiment'].isin(['diffraction', 'EM'])]
+    high_resolu = df_savail[df_savail['Resolution'] < 3]['PDB_CHAIN']
+    
+    df_aro = pd.read_csv(args.aro, sep='\t')
+    df_aro.loc[df_aro['Source DB']=='PDB', 'Model ID'] = df_aro[df_aro['Source DB']=='PDB']['Model ID'].apply(lambda x:x.split('_')[0].lower() +'_'+ x.split('_')[1])
+    
+    
+    cur, count = '', 0
+    aro_indices = []
+    for i, row in df_aro.iterrows():
+        if row['Model ID'] != cur:
+            count = 1
+            cur = row['Model ID']
+        else:
+            count += 1
+        aro_indices.append(count)
+        
+    df_aro['Hotspot Index'] = np.array(aro_indices)
+    
+    df_sm = pd.read_csv(args.sm, sep='\t')
+    df_dom = pd.read_csv(args.dom, sep='\t')
+    df_domdef = pd.read_csv(args.domdef, sep='\t')
+    
+    good_dom = df_domdef[df_domdef['type']=='recetpr']['database_ID'].tolist()
+    bad_dom = df_domdef[df_domdef['type']=='adaptor']['database_ID'].tolist()
+    
+    # assign tier1, tier2 to df_geo
+    df_geo = pd.read_csv(args.geo, sep='\t')
+    df_geo['Domain_flag'] = None
+    df_geo.loc[df_geo['InterPro_Accession'].isin(bad_dom), 'Domain_flag'] = 'Bad'
+    df_geo.loc[df_geo['InterPro_Accession'].isin(good_dom), 'Domain_flag'] = 'Good'
+    
+    df_geo1 = df_geo[(df_geo['MinMedianDist_AnotherSite'] < 6) & 
+                       (df_geo['MinMedianDist_Masif_0.6up'] < 4.5) & 
+                       (df_geo['Domain_flag'] != 'Bad')]
+    df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 4.5) & 
+                       (df_geo['Domain_flag'] != 'Bad')]
+    
+    
+    # assign aro, sitemap tables with tier
+    
+    site_aro_t1 =  np.array(df_geo1[df_geo1['SiteType']=='AroCage']['Model ID'] + '_' + df_geo1[df_geo1['SiteType']=='AroCage']['FeatureIndex'].astype(str))
+    site_aro_t2 =  np.array(df_geo2[df_geo2['SiteType']=='AroCage']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='AroCage']['FeatureIndex'].astype(str))
+    site_aro_t2 = np.setdiff1d(site_aro_t2, site_aro_t1)
+    
+    df_aro_tier = df_aro.copy()
+    df_aro_tier['Site ID'] = np.array(df_aro_tier['Model ID'] + '_' + df_aro_tier['Hotspot Index'].astype(str))
+    df_aro_tier['Tier'] = None
+    df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t1), 'Tier'] = 1
+    df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t2), 'Tier'] = 2
+    df_aro_tier.to_csv('results_after_cavity_and_connectivity_analysis_Tier.tsv', sep='\t', index=False)
+    
+    
+    site_sm_t1 =  np.array(df_geo1[df_geo1['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo1[df_geo1['SiteType']=='SiteMap']['FeatureIndex'].astype(str))
+    site_sm_t2 =  np.array(df_geo2[df_geo2['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='SiteMap']['FeatureIndex'].astype(str))
+    # print(len(site_sm_t2))
+    site_sm_t2 = np.setdiff1d(site_sm_t2, site_sm_t1)
+    # print(len(site_sm_t2))
+    
+    df_sm_tier = df_sm.copy()
+    df_sm_tier['Site ID'] = np.array(df_sm_tier['Model ID'] + '_' + df_sm_tier['Hotspot Index'].astype(str))
+    df_sm_tier['Tier'] = None
+    df_sm_tier.loc[df_sm_tier['Site ID'].isin(site_sm_t1), 'Tier'] = 1
+    df_sm_tier.loc[df_sm_tier['Site ID'].isin(site_sm_t2), 'Tier'] = 2
+    df_sm_tier.to_csv('compchem_hotspots_indexed_Tier.tsv', sep='\t', index=False)
+    
+    
+    # make structure tables
+    
+    records_struct = []
+    for u in dict_uid_2_symbol.keys():
+        models_pdb = sorted(df_savail[df_savail['Uniprot']==u]['PDB_CHAIN'])
+        models_af = sorted(np.unique(df_dom[(df_dom['Uniprot']==u) & (df_dom['Model ID'].str.startswith('AF_'))]['Model ID']))
+        if len(models_af) == 0:
+            models_af = [f'AF_{u}F1']
+        models = models_af + models_pdb
+        source_db = ['AF' for m in models_af] + ['PDB' for m in models_pdb]
+        
+        for i in range(len(source_db)):
+            records_struct.append((models[i], u, dict_uid_2_symbol[u], source_db[i]))
+    
+    df_struct = pd.DataFrame.from_records(records_struct,
+                                         columns=['Model', 'Uniprot', 'Symbol', 'Source DB'])
+    
+    df_struct['hasMasif'] = df_struct.apply(lambda row : checkMasifExist(row['Model'], row['Uniprot']) , axis=1)
+    df_struct = df_struct[df_struct['hasMasif']]
+        
+    ## count number of each feature type; at this moment, there is no way to distinguish zero or NA for SiteMap
+    df_struct['No. aromatic cages'] = df_struct['Model'].apply(lambda x: np.sum(df_aro['Model ID']==x) )
+    df_struct['No. SiteMap sites'] = df_struct['Model'].apply(lambda x: np.sum(df_sm['Model ID']==x) )
+    df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo1['Model ID']==x) )
+    df_struct['No. T2 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo2['Model ID']==x) )
+    
+    
+    
+    df_struct.loc[df_struct['No. SiteMap sites']==0, 'No. SiteMap sites'] = 'Missing'
+    df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'Missing'
+
+    df_struct.sort_values(['No. T1 sites', 'No. T2 sites', 'No. SiteMap sites'], 
+                          ascending=[False, False, False], inplace=True)
+    df_struct = df_struct[df_struct['No. SiteMap sites'].notnull() | df_struct['No. aromatic cages'].notnull()]
+    df_struct.drop('hasMasif', axis=1, inplace=True)
+    df_struct.reset_index(inplace=True, drop=True)
+    df_struct.to_csv('e3site_structures.tsv', sep='\t', index=False)
+    
+    # make gene tables
+    df_gene = df_uids.copy()
+    df_gene['Best site tier'] = 3
+    df_gene['Has T1 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T1 sites'].sum()>0)
+    df_gene['Has T2 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T2 sites'].sum()>0)
+    df_gene['No. structures'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x].shape[0])
+    df_gene.loc[df_gene['Has T2 sites'], 'Best site tier'] = 2
+    df_gene.loc[df_gene['Has T1 sites'], 'Best site tier'] = 1
+
+    df_gene['showcase'] = (df_gene['Symbol'] == 'CRBN')
+    
+    df_gene.sort_values(['showcase', 'Best site tier', 'Ubihub score', 'No. structures'], ascending=[False, True, False, False], inplace=True)
+    df_gene.reset_index(inplace=True, drop=True)
+    df_gene.drop(['showcase', 'Has T1 sites', 'Has T2 sites'], axis=1, inplace=True)
+    df_gene.to_csv('e3site_genes.tsv', sep='\t', index=False)
+    
+    

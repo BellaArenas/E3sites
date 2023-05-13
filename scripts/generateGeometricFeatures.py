@@ -1,0 +1,231 @@
+import os, sys, glob, argparse
+import numpy as np
+import pandas as pd
+from prody import *
+import open3d as o3d
+from scipy.spatial.distance import cdist
+
+
+Path_masif = '/home/fzheng/work/projects/masif/preds'
+            
+        
+def readMasifSitePointCloud(xyz_file, embed_file, cutoff, min_patch_size = 500):
+    p_xyz = np.load(xyz_file)
+    p_desc = np.load(embed_file)[:, -2]
+    p_xyz = p_xyz[p_desc > cutoff, :]
+    pcd = o3d.geometry.PointCloud()
+    pcd.points = o3d.utility.Vector3dVector(p_xyz)
+    
+    arr_list = []
+    labels =np.array(pcd.cluster_dbscan(eps=2, min_points=30, print_progress=False))
+    for l in range(labels.max()+1):
+        if (labels==l).sum() < min_patch_size:
+            labels[labels==l] = -1
+    if labels.max() >= 0:
+        # create a PDB file for testing
+        # createTestingPDBVisualization(p_xyz, labels)
+        for l in range(labels.max()+1):
+            idx = np.where(labels == l)[0]
+            if len(idx) > min_patch_size:
+                p_xyz_patch = p_xyz[idx, :]
+                arr_list.append(p_xyz_patch)
+            
+    return arr_list
+
+
+def readSiteMapPointCloud(pdb):
+    vpt = parsePDB(pdb).select('resname vpt')
+    arr_list = []
+    
+    for n in np.unique(vpt.getResnums()):
+        vptres = vpt.select(f'resnum {n}')
+        arr_list.append(vptres.getCoords())
+    
+    return arr_list
+
+
+def readAroCagePointCloud(pdb, reslists): # reslist separated 
+    
+    arr_list = []
+    mol = parsePDB(pdb)
+    for resls in reslists:
+        selstr = ' or '.join([f'(resnum {x})' for x in resls.split(',')])
+        cage = mol.select(f'{selstr} and protein and sidechain')
+        coords = cage.getCoords()
+        arr_list.append(coords)
+    
+    return arr_list
+
+
+def residuesNearPointCloud(arr_list, pdb, df_annot_sub, n_res = 15):
+    
+    prot = parsePDB(pdb).select('protein and ca')
+    
+    best_annots = []
+    
+    for coord in arr_list:
+        dist = cdist(coord, prot.getCoords())
+        near_resindex = np.argsort(dist.mean(axis=0))[:n_res]
+        near_resnum = prot.getResnums()[near_resindex]
+        
+        best_annot = (None, None)
+        max_overlap = 3
+        size_annot = np.Inf
+        
+        for _, row in df_annot_sub.iterrows():
+            # print(row['Annotation start/end in structure (PDB index)'])
+            try:
+                resnums_range = [np.arange(int(x.strip('-').split('-')[0]), int(x.strip('-').split('-')[1])) for x in row['Annotation start/end in structure (PDB index)'].split(',')]
+            except:
+                continue
+                    
+            resnums = np.concatenate(resnums_range)
+            n_overlap = np.intersect1d(near_resnum, resnums).size
+            
+            if max_overlap < 0.5 * n_res:
+                if n_overlap > max_overlap:
+                    best_annot = (row['name'], row['InterPro acc'])
+                    max_overlap = n_overlap
+                    size_annot = resnums.size
+            else:
+                if (n_overlap > 0.5 * n_res) and (resnums.size < size_annot):
+                    best_annot = (row['name'], row['InterPro acc'])
+                    max_overlap = n_overlap
+                    size_annot = resnums.size
+                
+        best_annots.append(best_annot)
+    return best_annots
+    
+    
+
+if __name__ == '__main__':
+    
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--model', required=True) # a model ID
+    parser.add_argument('--annot', required=True) # in this file, add domain good/bad
+    parser.add_argument('--arocage', required=True)
+    args = parser.parse_args()
+    
+    model = args.model
+    radius = 8.0
+    masif_cut = 0.6
+    
+    df_annot = pd.read_csv(args.annot, sep='\t')
+    df_annot_sub = df_annot[df_annot['Model ID'] == model]
+    
+    df_arocage = pd.read_csv(args.arocage, sep='\t')
+    
+    f_sitemap = model + '.src_volpts_only.pdb' # use this file without MASIF
+    
+    if model.startswith('AF'):
+        uniprot = model.split('_')[1]
+        masif_xyz = Path_masif + f'/{uniprot}_A_predcoords.npy'
+        masif_embed = Path_masif + f'/{uniprot}_A_predfeatures_emb1.npy'
+    else:
+        pdb, chain = model.split('_')
+        masif_xyz = Path_masif + f'/{pdb}{chain}_{chain}_predcoords.npy'
+        masif_embed = Path_masif + f'/{pdb}{chain}_{chain}_predfeatures_emb1.npy'
+        
+    # for sitemap, read from a merged file
+    if os.path.isfile(f_sitemap):
+        sitemap_coords = readSiteMapPointCloud(f_sitemap)
+    else:
+        sitemap_coords = []
+
+    # for Arocage, read from a separated file
+    df_arocage_sub = df_arocage[df_arocage['Model ID'] == model]
+    
+    if df_arocage_sub.shape[0]:    
+        auth_res_sets = df_arocage_sub['Auth residue numbers ordered'].tolist()
+        arocage_coords = readAroCagePointCloud(f_sitemap, auth_res_sets)
+    else:
+        arocage_coords = []
+    
+    # for masif, given a cutoff, find patches above a certain PPI propensity score cutoff (this step may require open3d), generate point sets
+    if os.path.isfile(masif_xyz) and os.path.isfile(masif_embed):
+        masif_coords = readMasifSitePointCloud(masif_xyz, masif_embed, masif_cut)
+    else:
+        masif_coords = []
+    
+    
+    # measure the distance between each point sets (feature engineering)
+    site_coords = sitemap_coords.copy()
+    site_coords.extend(arocage_coords)
+    Nsite, Nmasif = len(site_coords), len(masif_coords)
+    
+    if os.path.isfile(f_sitemap):
+        annots = residuesNearPointCloud(site_coords, f_sitemap, df_annot_sub)
+    else:
+        annots = []
+    
+    dist_between_two_sites_min = np.zeros((Nsite, Nsite))
+    dist_between_two_sites_median = np.zeros((Nsite, Nsite))
+    dist_between_sites_and_masif_min = np.zeros((Nsite, Nmasif))
+    dist_between_sites_and_masif_median = np.zeros((Nsite, Nmasif))
+                                            
+    
+    for i in range(Nsite):
+        dist_between_two_sites_min[i, i] = np.Inf
+        dist_between_two_sites_median[i, i] = np.Inf
+    
+    for i in range(Nsite-1):
+        for j in range(i+1, Nsite):
+            
+            pcd_i, pcd_j = site_coords[i], site_coords[j]
+            dist_ij = cdist(pcd_i, pcd_j)
+            dist_between_two_sites_min[i, j] = dist_ij.min()
+            dist_between_two_sites_min[j, i] = dist_ij.min()
+            dist_between_two_sites_median[i, j] = np.median(np.min(dist_ij, axis=1))
+            dist_between_two_sites_median[j, i] = np.median(np.min(dist_ij, axis=0))
+    
+    for i in range(Nsite):
+        for j in range(Nmasif):
+            pcd_i, pcd_j = site_coords[i], masif_coords[j]
+            dist_ij = cdist(pcd_i, pcd_j)
+            dist_between_sites_and_masif_min[i, j] = dist_ij.min()
+            dist_between_sites_and_masif_median[i, j] = np.median(np.min(dist_ij, axis=1))
+    
+    records = []
+    for i in range(Nsite):
+        if i < len(sitemap_coords):
+            siteType = 'SiteMap'
+        else:
+            siteType = 'AroCage'
+        
+        if len(annots) > 0:
+            site_annot = annots[i]
+        else:
+            site_annot = (None, None)
+        
+        min_distance_2_another_site = dist_between_two_sites_min[i, :].min()
+        min_median_distance_2_another_site = dist_between_two_sites_median[i, :].min()
+        
+        if Nmasif > 0:
+            min_distance_2_masif = dist_between_sites_and_masif_min[i, :].min()
+            min_median_distance_2_masif = dist_between_sites_and_masif_median[i, :].min()
+        else:
+            min_distance_2_masif = np.Inf
+            min_median_distance_2_masif = np.Inf
+        
+        records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_site, min_median_distance_2_another_site, min_distance_2_masif, min_median_distance_2_masif))
+        
+
+    # for each site, calculate features
+    df_out = pd.DataFrame.from_records(records,
+                                      columns = ['Model ID', 'SiteType', 'InterPro_Name', 'InterPro_Accession',
+                                                 'MinDist_AnotherSite', 'MinMedianDist_AnotherSite', 
+                                                 f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up'])
+    
+    n_sitemap = np.sum(df_out['SiteType'] == 'SiteMap')
+    df_out['FeatureIndex'] = np.array(df_out.index) +1
+    df_out.loc[df_out['SiteType'] != 'SiteMap', 'FeatureIndex'] -= n_sitemap
+        
+    for c in df_out.columns.tolist()[4:]:
+        df_out[c] = round(df_out[c], 2)
+    
+    # output, one row per site
+    f_out = f'{model}.SiteGeometricFeatures_{masif_cut}_{radius}.tsv'
+    df_out.to_csv(f_out, sep='\t', index=False)
+    
+    
+    

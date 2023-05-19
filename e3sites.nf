@@ -2,14 +2,67 @@
 nextflow.enable.dsl = 2
 
 // change input parameters when needed
+// recommend to run locally
 
 params.uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
-params.arocageTable = "$baseDir/inputs/results_after_cavity_and_connectivity_analysis.tsv"
+params.arocageTable = "$baseDir/inputs/bb_2_hits_cat.tsv"
 params.domainTable = "$baseDir/inputs/UPS_struct_annot_20230420.tsv"
 params.domainDefTable = "$baseDir/inputs/domain_types_definition.csv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
 params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
 params.structDir = "$baseDir/inputs/structs"
+
+processedArocageTable = "$baseDir/inputs/results_after_cavity_and_connectivity_analysis.tsv"
+
+
+process mapArocageResidue {
+    input: 
+        path table
+    output:
+        path "arocageProcessed_1.tsv"
+    
+    script:
+    """
+    """
+}
+
+
+process filterBuriedArocage {
+    input: 
+        path table
+    output:
+        path "arocageProcessed_2.tsv"
+    
+    script:
+    """
+    """
+}
+
+
+
+process filterOccupiedArocage {
+    input: 
+        path table
+    output:
+        path "arocageProcessed_3.tsv"
+    
+    script:
+    """
+    """
+}
+
+
+process concatOverlappingAroCage {
+    input: 
+        path table
+    output:
+        path "arocageProcessedFinal.tsv"
+    
+    script:
+    """
+    """
+}
+
 
 process addVolptsToPdb {
     
@@ -38,7 +91,7 @@ process generateGeometricFeatures {
     input:
         path structFile // src_volpts.pdb
         path arocageTable
-        path domTable
+        path domainTable
     
     output:
         path "*SiteGeometricFeatures_*.tsv"
@@ -51,7 +104,7 @@ process generateGeometricFeatures {
     
 }
 
-process concatSiteMapTable {
+process concat_sitemap_table {
     input:
         path allTables
     output:
@@ -67,7 +120,7 @@ process concatSiteMapTable {
     
 }
 
-process concatGeoFeatures {
+process concat_geo_features {
     input:
         path allGeoFiles
     
@@ -110,7 +163,38 @@ process makeDisplayTables {
 }
 
 
+process prepareTMalign {
+    input: 
+        path structAvailTable
+        path sitemapTable
+        
+    output:
+        path "*.txt"
+    
+    script:
+    """
+    """
+}
+
+
+process transferPointsAf2Pdb {
+    input: 
+        path sitemapTable
+        tuple val(model), path(TMresults)
+    
+    output:
+        "transformed_points_AF_2_PDB.tsv"
+    script:
+    """
+    """
+}
+
+
 workflow {
+    
+    // aromatic cage
+    
+    processedArocageTable = mapArocageResidue(params.arocageTable) | filterBuriedArocage | filterOccupiedArocage | concatOverlappingAroCage
     
     
     originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" )
@@ -126,11 +210,15 @@ workflow {
     }
     .set { processedSitemap }
     
-    concatSiteMapTable(processedSitemap.table.collect())
+    concat_sitemap_table(processedSitemap.table.collect())
     
-    allGeoFiles = generateGeometricFeatures(processedSitemap.struct, params.arocageTable, params.domainTable).flatten() // require local
-    concatGeoFeatures(allGeoFiles.collect())
+    allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable).flatten() // require local
+    concat_geo_features(allGeoFiles.collect())
     
-    makeDisplayTables(concatSiteMapTable.out, concatGeoFeatures.out, params.uniprotTable, params.structAvailTable, params.arocageTable, params.domainTable, params.domainDefTable)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
     
+    prepareTMalign(params.structAvailTable, params.sitemapTable)
+    TMresults = prepareTMalign.out.flatten().map{ [it.simpleName, it] }
+    
+    transferPointsAf2Pdb(params.sitemapTable, TMresults.groupTuple())
 }

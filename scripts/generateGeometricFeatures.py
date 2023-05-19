@@ -132,7 +132,7 @@ if __name__ == '__main__':
     else:
         sitemap_coords = []
 
-    # for Arocage, read from a separated file
+    # for Arocage, read from an original file (TODO)
     df_arocage_sub = df_arocage[df_arocage['Model ID'] == model]
     
     if df_arocage_sub.shape[0]:    

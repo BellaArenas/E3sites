@@ -17,7 +17,7 @@ processedArocageTable = "$baseDir/inputs/results_after_cavity_and_connectivity_a
 
 process mapArocageResidue {
     input: 
-        path table
+        path rawArocageTable
     output:
         path "arocageProcessed_1.tsv"
     
@@ -90,7 +90,7 @@ process generateGeometricFeatures {
     
     input:
         path structFile // src_volpts.pdb
-        path arocageTable
+        path processedArocageTable
         path domainTable
     
     output:
@@ -146,7 +146,7 @@ process makeDisplayTables {
         path geometricTable
         path uniprotTable
         path structAvailTable
-        path arocageTable
+        path processedArocageTable
         path domainTable
         path domainDefTable
     output:
@@ -164,40 +164,75 @@ process makeDisplayTables {
 
 
 process prepareTMalign {
+    // this only needs to be done once
+    
+    containerOptions '--volume /home/fzheng/work:/home/fzheng/work' //need paths to structures
+    
     input: 
+        val uniprotID
         path structAvailTable
-        path sitemapTable
+        
         
     output:
-        path "*.txt"
+        path "*.txt", optional: true
     
     script:
     """
+    python3 /home/fzheng/bin/e3sites/prepareTMalign.py --uid $uniprotID --savail $structAvailTable
     """
 }
 
 
 process transferPointsAf2Pdb {
+    
+    containerOptions '--volume /home/fzheng/work:/home/fzheng/work' 
+    //need paths to structures
+
     input: 
         path sitemapTable
         tuple val(model), path(TMresults)
     
     output:
-        "transformed_points_AF_2_PDB.tsv"
+        path "transformed_points.tsv", optional: true
     script:
     """
+    python3 /home/fzheng/bin/e3sites/transferPointsAf2Pdb.py --sitemap $sitemapTable --model $model --tmfiles $TMresults
     """
+}
+
+
+process concat_transferred_points {
+    input:
+        path allfiles
+    
+    output:
+        path "transformed_points_aggregated.tsv"
+    
+    publishDir "$launchDir", mode: 'copy'
+    
+    script:
+    """
+    lsTables=($allfiles)
+    header=`head -n 1 \$lsTables`
+    sed -i '1d' $allfiles
+    echo -e \"\$header\" | cat - $allfiles > transformed_points_aggregated.tsv
+    """
+    
 }
 
 
 workflow {
     
+    // list uniprot IDs
+    uniprotIDs = Channel.fromPath(params.uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
+    
     // aromatic cage
     
     processedArocageTable = mapArocageResidue(params.arocageTable) | filterBuriedArocage | filterOccupiedArocage | concatOverlappingAroCage
     
+    // site map
     
-    originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" )
+    originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" ) // need to link to the original folder where the files are saved
     volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" )
     structs = originalStructs.concat(volptsStructs).map{ [it.simpleName, it] } //simpleName is the string before the first dot in filename, should name input files carefully
     
@@ -212,13 +247,19 @@ workflow {
     
     concat_sitemap_table(processedSitemap.table.collect())
     
+    // put everything together
+    
     allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable).flatten() // require local
     concat_geo_features(allGeoFiles.collect())
     
     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
     
-    prepareTMalign(params.structAvailTable, params.sitemapTable)
-    TMresults = prepareTMalign.out.flatten().map{ [it.simpleName, it] }
+    // transfer points from AF to PDB, may need more sitemap
+    
+    prepareTMalign(uniprotIDs, params.structAvailTable)
+    TMresults = prepareTMalign.out.map{ [it.simpleName, it] }
     
     transferPointsAf2Pdb(params.sitemapTable, TMresults.groupTuple())
+    
+    concat_transferred_points(transferPointsAf2Pdb.out.collect())
 }

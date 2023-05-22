@@ -12,54 +12,64 @@ params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
 params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
 params.structDir = "$baseDir/inputs/structs"
 
-processedArocageTable = "$baseDir/inputs/results_after_cavity_and_connectivity_analysis.tsv"
 
-
-process mapArocageResidue {
+process arocageMapResidue {
     input: 
         path rawArocageTable
     output:
-        path "arocageProcessed_1.tsv"
+        path "arocageProcessed_map.tsv"
+    
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
     """
+    python3 /home/fzheng/bin/e3sites/arocageMapResidue.py --in $rawArocageTable
     """
 }
 
 
-process filterBuriedArocage {
+process arocageFilterBuried {
     input: 
         path table
     output:
-        path "arocageProcessed_2.tsv"
+        path "arocageProcessed_fb.tsv"
+    
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
     """
+    python3 /home/fzheng/bin/e3sites/arocageMapResidue.py --in $table
     """
 }
 
 
 
-process filterOccupiedArocage {
+process arocageFilterOccupied {
     input: 
         path table
     output:
-        path "arocageProcessed_3.tsv"
+        path "arocageProcessed_fo.tsv"
+    
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
     """
+    python3 /home/fzheng/bin/e3sites/arocageFilterOccupied.py --in $table
     """
 }
 
 
-process concatOverlappingAroCage {
+process arocageConcatOverlapping {
     input: 
         path table
     output:
         path "arocageProcessedFinal.tsv"
     
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
+    
     script:
     """
+    python3 /home/fzheng/bin/e3sites/arocageConcatOverlapping.py --in $table
     """
 }
 

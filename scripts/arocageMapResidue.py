@@ -2,17 +2,15 @@ import os, sys, glob, argparse, re
 import pandas as pd
 import numpy as np
 
-Path_mmcif = '/home/fzheng/work/PDB/processed/mmCIF_derived'
-sift_table = '/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv'
-uniprot_table = '/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv'
-
 def label_to_auth(pdb, cids, resnums):
-    if pdb.startswith('AF_'):
-        return cids[0], resnums
     
     cids = cids.split(',')
     resnums = resnums.split(',')
     auth_cids, auth_resnums = [], []
+    
+    if pdb.startswith('AF_'):
+        return cids[0], ','.join(map(str, sorted(resnums)))
+    
     try:
         for i in range(len(resnums)):
             key = cids[i] + ',' + resnums[i]
@@ -49,10 +47,13 @@ def map2uniprot(row):
 if __name__ == "__main__":
     
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input', required=True) # a model ID
+    parser.add_argument('--df', required=True) # a model ID
+    parser.add_argument('--path_cif', default="/home/fzheng/work/PDB/processed/mmCIF_derived")
+    parser.add_argument('--sift_table', default="/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv")
+    parser.add_argument('--uniprot_table', default="/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv")
     args = parser.parse_args()
     
-    df = pd.read_csv(args.input, sep='\t')
+    df = pd.read_csv(args.df, sep='\t')
     # if args.uniprot != None:
     #     df = df[df['Uniprot'].str.contains(args.uniprot)]
     
@@ -85,7 +86,7 @@ if __name__ == "__main__":
     all_pdbs.sort()
     dict_map = {}
     for x in all_pdbs:
-        f_map = f'{Path_mmcif}/{x[1:3]}/{x}.seq_id_map.tsv'
+        f_map = f'{args.path_mmcif}/{x[1:3]}/{x}.seq_id_map.tsv'
         if os.path.isfile(f_map):
             df_tmp = pd.read_csv(f_map, sep='\t', index_col=0)
             dict_map[x] = { f'{row["_atom_site.label_asym_id"]},{row["_atom_site.label_seq_id"]}' : f'{row["_atom_site.auth_asym_id"]},{row["_atom_site.auth_seq_id"]}' for _, row in df_tmp.iterrows()}
@@ -93,9 +94,9 @@ if __name__ == "__main__":
     
     maps = df.apply(lambda row:label_to_auth(row['PDB ID'], row['Chain IDs'], row['Residue numbers']), axis=1)
     df['Auth chain'] = np.array([x[0] for x in maps])
-    df['Auth residue numbers'] = np.array([x[1] for x in maps])
+    df['Auth residue numbers ordered'] = np.array([x[1] for x in maps])
 
-    df = df[df['Auth chain'].notnull() & df['Auth residue numbers'].notnull()]
+    df = df[df['Auth chain'].notnull() & df['Auth residue numbers ordered'].notnull()]
     print('{} unique hits successfully mapped to author residue identifiers\n'.format(df.shape[0]))
     
     # build Model ID string. This should be consistent throughout the pipeline
@@ -103,8 +104,8 @@ if __name__ == "__main__":
     df.loc[df['Source DB']=='PDB', 'Model ID'] =  df.loc[df['Source DB']=='PDB', 'PDB ID'] + '_' +  df.loc[df['Source DB']=='PDB', 'Chain']
     
     # add gene names, uniprot; some hits will be further removed, as they share PDB entries with E3 but the chains are actually from other proteins
-    df_pdb2uniprot = pd.read_csv(sift_table,comment='#', index_col=['PDB', 'CHAIN'])
-    df_uniprot_hs = pd.read_csv(uniprot_table, sep='\t')
+    df_pdb2uniprot = pd.read_csv(args.sift_table, comment='#', index_col=['PDB', 'CHAIN'])
+    df_uniprot_hs = pd.read_csv(args.uniprot_table, sep='\t')
     dic_uniprot2genename = {row['Entry']:row['Gene Names (primary)'] for _, row in df_uniprot_hs.iterrows()}
     
     all_uniprots = {}

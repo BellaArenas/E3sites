@@ -7,26 +7,33 @@ from scipy.spatial.distance import cdist
 
 Path_masif = '/home/fzheng/work/projects/masif/output'
 
+
 if __name__ == '__main__':
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', required=True) # a model ID
     parser.add_argument('--table', required=True, help='this is a summary table from Sitemap')
     parser.add_argument('--struct', nargs ='+')
+    parser.add_argument('--original', nargs=2, 
+                       default=['/home/fzheng/work/PDB/processed/pdb_single_chain', 
+                               '/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif'])
     args = parser.parse_args()
     model = args.model
     df_desc = pd.read_csv(args.table, sep='\t')
     df_desc_sub = df_desc[df_desc['Model ID'] == model]
     assert 'Hotspot' in df_desc.columns
     
-    src_pdb = [f for f in args.struct if not f.endswith('volpts.pdb')]
-    assert len(src_pdb) == 1
-    src_pdb = src_pdb[0]
+#     src_pdb = [f for f in args.struct if not f.endswith('volpts.pdb')]
+#     assert len(src_pdb) == 1
+#     src_pdb = src_pdb[0]
     
     records = []
     src_db = 'PDB'
     if model.startswith('AF'):
         src_db = 'AF'
+        src_pdb = f'{args.original[1]}/{model.replace("_", "-")}-model_v3.pdb'
+    else:
+        src_pdb = f'{args.original[0]}/{model[1:3]}/{model}.pdb
     
     for f in args.struct:
         if (not os.path.basename(f).startswith(model)) or (not f.endswith('volpts.pdb')):

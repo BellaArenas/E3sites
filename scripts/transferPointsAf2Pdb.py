@@ -4,8 +4,6 @@ import pandas as pd
 from prody import *
 from scipy.spatial.distance import cdist
 
-PDB_path = '/home/fzheng/work/public_data/PDB_singlechain'
-
 
 def parseTMalignRotationMatrix(f):
     mat = []
@@ -32,9 +30,10 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--sitemap', required=True) # a model ID
-    parser.add_argument('--model', required=True)
+    parser.add_argument('--model', required=Tlrue)
     parser.add_argument('--tmfiles', nargs='+')
     parser.add_argument('--tm_cut', type=float, default=0.8)
+    parser.add_argument('--pdb_path', default="/home/fzheng/work/PDB/processed/pdb_single_chain")
     args = parser.parse_args()
     
     df_site = pd.read_csv(args.sitemap, sep='\t')
@@ -51,7 +50,7 @@ if __name__ == '__main__':
         origins.append(origin)
     
     
-    outf = 'transformed_points.tsv'
+    outf = f'transformed_points_{args.model}.tsv'
     
     fs_tm = sorted([f for f in args.tmfiles if f.endswith('TMalign.txt')])
     fs_mat = sorted([f for f in args.tmfiles if f.endswith('matrix.txt')])
@@ -93,7 +92,7 @@ if __name__ == '__main__':
     pdb_chain = df_out['PDB_CHAIN'].unique()
     for x in pdb_chain:
         coords = np.array(df_out.loc[df_out['PDB_CHAIN'] == x, ['X', 'Y', 'Z']])
-        pdb = f'{PDB_path}/{x[1:3]}/{x}.pdb'
+        pdb = f'{args.pdb_path}/{x[1:3]}/{x}.pdb'
         df_out.loc[df_out['PDB_CHAIN'] == x, 'pass'] = isCoordinateInStructure(coords, pdb)
     
     # print(df_out['pass'].tolist())

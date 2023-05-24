@@ -2,10 +2,6 @@ import os, sys, glob, argparse
 import pandas as pd
 import numpy as np
 
-Path_pdb_dssp = '/home/fzheng/work/PDB/processed/pdb_single_chain_derived'
-Path_affull_dssp = '/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp'
-Path_afdom_dssp = '/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp'
-
 sa_rel_factor = {'H':195.0, 'F':210.0, 'Y':230.0, 'W':255.0}
 
 
@@ -31,11 +27,15 @@ def parse_dssp(dssp_f):
 if __name__ == "__main__":
     
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input', required=True) # a model ID
+    parser.add_argument('--df', required=True) # a model ID
+    parser.add_argument('--dssp',  nargs=3, help='pdb, af-full, af-dom', 
+                       default = ['/home/fzheng/work/PDB/processed/pdb_single_chain_derived',
+                                 '/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp',
+                                 '/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp'])
     parser.add_argument('--uniprot')
     args = parser.parse_args()
     
-    df = pd.read_csv(args.input, sep='\t')
+    df = pd.read_csv(args.df, sep='\t')
     if args.uniprot != None:
         df = df[df['Uniprot'] == args.uniprot]
     
@@ -46,8 +46,8 @@ if __name__ == "__main__":
     for model in models:
         if model.startswith('AF_'):
             uid = model.split('_')[1]
-            dssp_fs = glob.glob(Path_afdom_dssp + f'/AF-{uid}-*.dssp')
-            dssp_fs.append(Path_affull_dssp + '/' + model.replace('_', '-') + '-model_v3.dssp')
+            dssp_fs = glob.glob(args.dssp[2] + f'/AF-{uid}-*.dssp')
+            dssp_fs.append(args.dssp[1] + '/' + model.replace('_', '-') + '-model_v3.dssp')
             dssp_fs_dic = [parse_dssp(f) for f in dssp_fs]
             dssp_fs_dic = [x for x in dssp_fs_dic if x != None]
             dssp_fs_dic_max = {}
@@ -61,7 +61,7 @@ if __name__ == "__main__":
                             dssp_fs_dic_max[r] = dic[r]
                 dict_dssp[model] = dssp_fs_dic_max
         else:
-            dssp_f = Path_pdb_dssp + f'/{model[1:3]}/{model}.dssp'
+            dssp_f = f'{args.dssp[0]}/{model[1:3]}/{model}.dssp'
             if os.path.isfile(dssp_f):
                 dict_dssp[model] = parse_dssp(dssp_f)
     
@@ -71,7 +71,8 @@ if __name__ == "__main__":
         model = row['Model ID']
         if not model in dict_dssp:
             continue
-        author_index = row['Auth residue numbers'].split(',')
+        # print(model, row['Auth residue numbers ordered'])
+        author_index = row['Auth residue numbers ordered'].split(',')
         rsa_vals = [dict_dssp[model][x] if x in dict_dssp[model] else 0 for x in author_index ]
         dict_resrsa[i] = np.array(rsa_vals)
     

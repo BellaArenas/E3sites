@@ -74,18 +74,17 @@ process concat_transferred_points {
 
 workflow {
     
-    PDBpath = Channel.of(params.PDBpath)
     
     // list uniprot IDs
     uniprotIDs = Channel.fromPath(params.uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
     
     prepareTMalign(uniprotIDs, 
                    params.AFpath,
-                   PDBpath,
+                   params.PDBpath,
                    params.structAvailTable)
     TMresults = prepareTMalign.out.flatten().map{ [it.simpleName, it] }
     
-    transferPointsAf2Pdb(PDBpath, params.sitemapTable, TMresults.groupTuple()) // why this doesn't start
+    transferPointsAf2Pdb(params.PDBpath, params.sitemapTable, TMresults.groupTuple()) // why this doesn't start
     
     concat_transferred_points(transferPointsAf2Pdb.out.collect())
 }

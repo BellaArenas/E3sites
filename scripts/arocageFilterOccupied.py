@@ -1,7 +1,6 @@
 import os, sys, glob, argparse
 import pandas as pd
 import numpy as np
-from multiprocesspandas import applyparallel
 import itertools
 from prody import *
 
@@ -10,7 +9,7 @@ def findBlockedCavity(row):
     Some aromatic cage hits are false positive because the cavity outlined by the aromatic residues are actually occupied by another (often hydrophobic) residue. To remove these cases, we use the following method.
     '''
     cage_res_nums = list(map(int, row['Auth residue numbers ordered'].split(',')))
-    
+    # print(row)
     pdbs = [mol.select('protein') for mol in loadedPDB[row['Model ID']]]
     
     blocking_residues_allmodels = []
@@ -19,26 +18,29 @@ def findBlockedCavity(row):
         cage_res_centers = []
         wrong_file = False
         for r in cage_res_nums:
-            res_atoms = pdb.select(f'resnum {r} and sidechain and (not hydrogen)')
+            res_atoms = pdb.select(f'resnum `{r}` and sidechain and (not hydrogen)')
+
             if res_atoms == None:
                 wrong_file=True
                 break
             cage_res_centers.append(calcCenter(res_atoms, weights = res_atoms.getMasses()))
         
-        if wrong_file:
+        if wrong_file or (len(cage_res_centers) == 0):
             continue
         
         cage_res_mean_dist = np.mean([np.linalg.norm(x[0] - x[1]) for x in itertools.combinations(cage_res_centers, 2)])
 
-        nearby_selstr = ' or '.join([f'(within 5 of resnum {r})' for r in cage_res_nums])
+        nearby_selstr = ' or '.join([f'(within 5 of resnum `{r}`)' for r in cage_res_nums])
         nearby_res = pdb.select(nearby_selstr)
         nearby_res_nums = np.setdiff1d(np.unique(nearby_res.getResnums()), cage_res_nums)
         
         blocking_residues = []
 
         for r in nearby_res_nums:
-            
-            res_atom_groups = [pdb.select(f'resnum {r} and (not hydrogen)'), pdb.select(f'resnum {r} and sidechain and (not hydrogen)')]
+            try:
+                res_atom_groups = [pdb.select(f'resnum `{r}` and (not hydrogen)'), pdb.select(f'resnum `{r}` and sidechain and (not hydrogen)')]
+            except:
+                continue
             # new: doesn't count if the nearby residue is also aromatic
             if res_atom_groups[0].getResnames()[0] in ['HIS', 'PHE', 'TYR', 'TRP']:
                 continue
@@ -55,11 +57,14 @@ def findBlockedCavity(row):
         blocking_residues_allmodels.append(blocking_residues)
     
     # select the most permissive solution
-    blocking_residues_size = [len(l) for l in blocking_residues_allmodels]
-    
-    blocking_residues_final = blocking_residues_allmodels[np.argmin(blocking_residues_size)]
-    
-    return ','.join(list(map(str, sorted(set(blocking_residues_final)))))
+    if len(blocking_residues_allmodels) > 0:
+        blocking_residues_size = [len(l) for l in blocking_residues_allmodels]
+
+        blocking_residues_final = blocking_residues_allmodels[np.argmin(blocking_residues_size)]
+
+        return ','.join(list(map(str, sorted(set(blocking_residues_final)))))
+    else:
+        return None
 
 
 def load_structure(row):
@@ -71,7 +76,7 @@ def load_structure(row):
     else:
         uid = m.split('_')[1]
         files = glob.glob(f'{args.path_struct[2]}/AF-{uid}-*.pdb')
-        files.append(f'{Pargs.path_struct[1]}/{m.replace("_", "-")}-model_v3.pdb')
+        files.append(f'{args.path_struct[1]}/{m.replace("_", "-")}-model_v3.pdb')
 
     return [parsePDB(f) for f in files if os.path.isfile(f)]
 
@@ -91,7 +96,11 @@ if __name__ == "__main__":
     
     if args.uniprot != None:
         df = df[df['Uniprot'] == args.uniprot]
-        
+    
+    if df.shape[0] == 0:
+        df['Cavity blocked'] = np.array([])
+        df.to_csv('arocageProcessed_fo.tsv', sep='\t', index=False)
+        exit(0)
     ## loading PDB structures to be used
 
     loadedPDB = {}
@@ -104,7 +113,8 @@ if __name__ == "__main__":
         
     ## calculating whether cavity is occupied
     
-    df['Cavity blocked'] = np.array(df.apply_parallel(findBlockedCavity))
+    df['Cavity blocked'] = df.apply(lambda row: findBlockedCavity(row), axis=1)
+    df = df[df['Cavity blocked'].notnull()]
     df.to_csv('arocageProcessed_fo.tsv', sep='\t', index=False)
     print(f'{(df["Cavity blocked"] == "").sum()} rows have unblocked cavities ...')
     

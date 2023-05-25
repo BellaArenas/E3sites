@@ -39,8 +39,12 @@ def map2uniprot(row):
         outstr_uniprot, outstr_genename = None, None
         if model in all_uniprots:
             outstr_uniprot = all_uniprots[model]
+            if outstr_uniprot == '':
+                outstr_uniprot = None
         if model in all_genenames:
             outstr_genename = all_genenames[model]
+            if outstr_genename == '':
+                outstr_genename = None
         return outstr_uniprot, outstr_genename
 
 
@@ -86,7 +90,7 @@ if __name__ == "__main__":
     all_pdbs.sort()
     dict_map = {}
     for x in all_pdbs:
-        f_map = f'{args.path_mmcif}/{x[1:3]}/{x}.seq_id_map.tsv'
+        f_map = f'{args.path_cif}/{x[1:3]}/{x}.seq_id_map.tsv'
         if os.path.isfile(f_map):
             df_tmp = pd.read_csv(f_map, sep='\t', index_col=0)
             dict_map[x] = { f'{row["_atom_site.label_asym_id"]},{row["_atom_site.label_seq_id"]}' : f'{row["_atom_site.auth_asym_id"]},{row["_atom_site.auth_seq_id"]}' for _, row in df_tmp.iterrows()}

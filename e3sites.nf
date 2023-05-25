@@ -42,18 +42,19 @@ process arocageMapResidue {
 
 process arocageFilterBuried {
     input: 
-        path table
+        tuple path(table), val(uniprot)
         val dsspPDB
         val dsspAFfull
         val dsspAFdom
     output:
-        path "arocageProcessed_fb.tsv"
+        path "${uniprot}.arocageProcessed_fb.tsv"
     
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
+    // publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
     """
-    python3 /home/fzheng/bin/e3sites/arocageFilterBuried.py --df $table --dssp $dsspPDB $dsspAFfull $dsspAFdom
+    python3 /home/fzheng/bin/e3sites/arocageFilterBuried.py --df $table --dssp $dsspPDB $dsspAFfull $dsspAFdom --uniprot $uniprot
+    mv arocageProcessed_fb.tsv ${uniprot}.arocageProcessed_fb.tsv
     """
 }
 
@@ -66,13 +67,15 @@ process arocageFilterOccupied {
         val structAFfull
         val structAFdom
     output:
-        path "arocageProcessed_fo.tsv"
-    
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
+        path "${uniprot}.arocageProcessed_fo.tsv"
+    cache false
+    // publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
+    uniprot = table.simpleName
     """
     python3 /home/fzheng/bin/e3sites/arocageFilterOccupied.py --df $table --path_struct $structPDB $structAFfull $structAFdom
+    mv arocageProcessed_fo.tsv ${uniprot}.arocageProcessed_fo.tsv
     """
 }
 
@@ -82,16 +85,35 @@ process arocageConcatOverlapping {
         path table
         val siftTable
     output:
-        path "arocageProcessedFinal.tsv"
-    
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
+        path "${uniprot}.arocageProcessedFinal.tsv", optional: true
+    cache false
+    // publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
+    uniprot = table.simpleName
     """
     python3 /home/fzheng/bin/e3sites/arocageConcatOverlapping.py --df $table --sift_table $siftTable
+    mv arocageProcessedFinal.tsv ${uniprot}.arocageProcessedFinal.tsv
     """
 }
 
+
+process concat_arocage_table {
+    input:
+        path allTables
+    output:
+        path "arocageProcessedFinal.tsv"
+    
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
+    script:
+    """
+    lsTables=($allTables)
+    header=`head -n 1 \$lsTables`
+    sed -i '1d' $allTables
+    cat $allTables | sort -k 1 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > arocageProcessedFinal.tsv
+    """
+}
 
 process addVolptsToPdb {
     
@@ -105,10 +127,15 @@ process addVolptsToPdb {
     output:
         tuple path("${model}.src_volpts_only.pdb"), path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv")
     
-    publishDir "$launchDir/structs", mode: 'copy'
+    publishDir "$launchDir/structs/$model", mode: 'copy'
+    
     script:
+    pubDir = "$launchDir/structs/$model"
+    mydir = file(pubDir)
+    if ( mydir.exists() == false ) { mydir.mkdirs() }
+
     """
-    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable --original $structPDB $structAFfull
+    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable --original $structAFfull $structPDB
     """
 }
 
@@ -137,12 +164,14 @@ process concat_sitemap_table {
     output:
         path "sitemap_aggregated.tsv"
     
+    publishDir "$launchDir", mode: 'copy'
     script:
     """
     lsTables=($allTables)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allTables
-    echo -e \"\$header\" | cat - $allTables > sitemap_aggregated.tsv
+    cat $allTables | sort -k 1 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > sitemap_aggregated.tsv
     """
     
 }
@@ -160,7 +189,8 @@ process concat_geo_features {
     lsTables=($allGeoFiles)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allGeoFiles
-    echo -e \"\$header\" | cat - $allGeoFiles > siteGeoFeatures_aggregated.tsv
+    cat $allGeoFiles | sort -k 1 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > siteGeoFeatures_aggregated.tsv
     """
 }
 
@@ -170,14 +200,13 @@ process makeDisplayTables {
     input:
         path sitemapTable
         path geometricTable
-        path uniprotTable
+        path E3uniprotTable
         path structAvailTable
         path processedArocageTable
         path domainTable
         path domainDefTable
     output:
         path('*.tsv')
-    cache false
 
     publishDir "$launchDir", mode: 'copy'
     script:
@@ -191,44 +220,46 @@ process makeDisplayTables {
 
 workflow {
     
-    siftTable = Channel.of(params.siftTable)
-    PDBpath = Channel.of(params.PDBpath)
-    AFpath = Channel.of(params.AFpath)
-    domainTable = Channel.of(params.domainTable)
     
     // list uniprot IDs
     // uniprotIDs = Channel.fromPath(params.uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
     
     // aromatic cage
     
-    arocageMapResidue( params.arocageTable, siftTable, params.humanUniprotTable )
-    arocageFilterBuried( arocageMapResidue.out, params.dsspPDB, params.dsspAFfull, params.dsspAFdom )
-    arocageFilterOccupied( arocageFilterBuried.out, PDBpath, AFpath, params.AFdompath )
-    processedArocageTable = arocageConcatOverlapping( arocageFilterOccupied.out, siftTable )
+    // arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
+    // arocageFilterBuried( arocageMapResidue.out, params.dsspPDB, params.dsspAFfull, params.dsspAFdom )
+    // arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
+    // processedArocageTable = arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
+    
+    arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
+    uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()
+    arocageFilterBuried( arocageMapResidue.out.combine(uniprotIDs), params.dsspPDB, params.dsspAFfull, params.dsspAFdom ) 
+    arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
+    arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
+    processedArocageTable = concat_arocage_table(arocageConcatOverlapping.out.collect())
     
     // site map
     
     // originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" ) // need to link to the original folder where the files are saved
-    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" )
-    structs = volptsStructs.map{ [it.simpleName, it] } //simpleName is the string before the first dot in filename, should name input files carefully
+//     volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" ).map{ [ it.simpleName, it ] } //simpleName is the string before the first dot in filename, should name input files carefully
     
     
-    addVolptsToPdb(structs.groupTuple(), params.sitemapTable, AFpath, PDBpath)
-    addVolptsToPdb.out.flatten().branch {
-        struct: it.toString() =~ 'src_volpts_only'
-        table: it.extension == 'tsv'
+//     addVolptsToPdb(volptsStructs.groupTuple(), params.sitemapTable, params.AFpath, params.PDBpath)
+//     addVolptsToPdb.out.flatten().branch {
+//         struct: it.toString() =~ 'src_volpts_only'
+//         table: it.extension == 'tsv'
             
-    }
-    .set { processedSitemap }
+//     }
+//     .set { processedSitemap }
     
-    concat_sitemap_table(processedSitemap.table.collect())
+//     concat_sitemap_table(processedSitemap.table.collect())
     
-//     // put everything together
+// //     // put everything together
     
-    allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, domainTable).flatten() // require local
-    concat_geo_features(allGeoFiles.collect())
+//     allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable).flatten() // require local
+//     concat_geo_features(allGeoFiles.collect())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, domainTable, params.domainDefTable)
+//     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
     
     
 }

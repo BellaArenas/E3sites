@@ -20,6 +20,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     model = args.model
     df_desc = pd.read_csv(args.table, sep='\t')
+    df_desc = df_desc[df_desc['SiteScore'].notnull()]
     df_desc_sub = df_desc[df_desc['Model ID'] == model]
     assert 'Hotspot' in df_desc.columns
     
@@ -33,7 +34,7 @@ if __name__ == '__main__':
         src_db = 'AF'
         src_pdb = f'{args.original[1]}/{model.replace("_", "-")}-model_v3.pdb'
     else:
-        src_pdb = f'{args.original[0]}/{model[1:3]}/{model}.pdb
+        src_pdb = f'{args.original[0]}/{model[1:3]}/{model}.pdb'
     
     for f in args.struct:
         if (not os.path.basename(f).startswith(model)) or (not f.endswith('volpts.pdb')):

@@ -61,6 +61,9 @@ if __name__ == "__main__":
         df = df[df['Uniprot'] == args.uniprot]
         
     df = df[df['Cavity blocked'].isnull()]
+    if df.shape[0] == 0:
+        exit(0)
+    
     df.reset_index(inplace=True, drop=True)
 
     model_counts = df['Model ID'].value_counts()

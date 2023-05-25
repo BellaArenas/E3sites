@@ -68,9 +68,7 @@ process arocageFilterOccupied {
         val structAFdom
     output:
         path "${uniprot}.arocageProcessed_fo.tsv"
-    cache false
     // publishDir "$launchDir/arocage_processing", mode: 'copy'
-    
     script:
     uniprot = table.simpleName
     """
@@ -86,14 +84,13 @@ process arocageConcatOverlapping {
         val siftTable
     output:
         path "${uniprot}.arocageProcessedFinal.tsv", optional: true
-    cache false
     // publishDir "$launchDir/arocage_processing", mode: 'copy'
     
     script:
     uniprot = table.simpleName
     """
     python3 /home/fzheng/bin/e3sites/arocageConcatOverlapping.py --df $table --sift_table $siftTable
-    mv arocageProcessedFinal.tsv ${uniprot}.arocageProcessedFinal.tsv
+    [[ -f arocageProcessedFinal.tsv ]] && mv arocageProcessedFinal.tsv ${uniprot}.arocageProcessedFinal.tsv || exit 0
     """
 }
 
@@ -225,11 +222,6 @@ workflow {
     // uniprotIDs = Channel.fromPath(params.uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
     
     // aromatic cage
-    
-    // arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
-    // arocageFilterBuried( arocageMapResidue.out, params.dsspPDB, params.dsspAFfull, params.dsspAFdom )
-    // arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
-    // processedArocageTable = arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
     
     arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
     uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()

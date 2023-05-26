@@ -16,6 +16,7 @@ params.humanUniprotTable = "/home/fzheng/work/PDB/external/UniProt/uniprot-human
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
 params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/pdb"
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
+params.masifPath = "/home/fzheng/work/projects/masif/"
 
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
@@ -119,6 +120,7 @@ process addVolptsToPdb {
         path sitemapTable
         val structPDB
         val structAFfull
+        val masifPath
     // allstruct contains the original structure and all volpts for this model
     
     output:
@@ -132,7 +134,7 @@ process addVolptsToPdb {
     if ( mydir.exists() == false ) { mydir.mkdirs() }
 
     """
-    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable --original $structAFfull $structPDB
+    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable --original $structAFfull $structPDB --masif_path $masifPath
     """
 }
 
@@ -143,6 +145,7 @@ process generateGeometricFeatures {
         path structFile // src_volpts.pdb
         path processedArocageTable
         path domainTable
+        val masifPath
     
     output:
         path "*SiteGeometricFeatures_*.tsv"
@@ -150,7 +153,7 @@ process generateGeometricFeatures {
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/bin/e3sites/generateGeometricFeatures.py --model $model --annot $domTable --arocage $arocageTable
+    python3 /home/fzheng/bin/e3sites/generateGeometricFeatures.py --model $model --annot $domainTable --arocage $processedArocageTable --masif_path $masifPath
     """
     
 }
@@ -233,25 +236,25 @@ workflow {
     // site map
     
     // originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" ) // need to link to the original folder where the files are saved
-//     volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" ).map{ [ it.simpleName, it ] } //simpleName is the string before the first dot in filename, should name input files carefully
+    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" ).map{ [ it.simpleName, it ] } //simpleName is the string before the first dot in filename, should name input files carefully
     
     
-//     addVolptsToPdb(volptsStructs.groupTuple(), params.sitemapTable, params.AFpath, params.PDBpath)
-//     addVolptsToPdb.out.flatten().branch {
-//         struct: it.toString() =~ 'src_volpts_only'
-//         table: it.extension == 'tsv'
+    addVolptsToPdb(volptsStructs.groupTuple(), params.sitemapTable, params.AFpath, params.PDBpath, params.masifPath)
+    addVolptsToPdb.out.flatten().branch {
+        struct: it.toString() =~ 'src_volpts_only'
+        table: it.extension == 'tsv'
             
-//     }
-//     .set { processedSitemap }
+    }
+    .set { processedSitemap }
     
-//     concat_sitemap_table(processedSitemap.table.collect())
+    concat_sitemap_table(processedSitemap.table.collect())
     
-// //     // put everything together
+//     // put everything together
     
-//     allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable).flatten() // require local
-//     concat_geo_features(allGeoFiles.collect())
+    allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath).flatten() // require local
+    concat_geo_features(allGeoFiles.collect())
     
-//     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
     
     
 }

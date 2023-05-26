@@ -4,9 +4,6 @@ import pandas as pd
 from prody import *
 import open3d as o3d
 from scipy.spatial.distance import cdist
-
-
-Path_masif = '/home/fzheng/work/projects/masif/preds'
             
         
 def readMasifSitePointCloud(xyz_file, embed_file, cutoff, min_patch_size = 500):
@@ -104,9 +101,11 @@ if __name__ == '__main__':
     parser.add_argument('--model', required=True) # a model ID
     parser.add_argument('--annot', required=True) # in this file, add domain good/bad
     parser.add_argument('--arocage', required=True)
+    parser.add_argument('--masif_path', default='/home/fzheng/work/projects/masif')
     args = parser.parse_args()
     
     model = args.model
+    Path_masif = args.masif_path + '/preds'
     radius = 8.0
     masif_cut = 0.6
     
@@ -119,12 +118,17 @@ if __name__ == '__main__':
     
     if model.startswith('AF'):
         uniprot = model.split('_')[1]
-        masif_xyz = Path_masif + f'/{uniprot}_A_predcoords.npy'
-        masif_embed = Path_masif + f'/{uniprot}_A_predfeatures_emb1.npy'
+        masif_xyz = glob.glob(Path_masif + f'/{uniprot}-domain*_A_predcoords.npy')
+        masif_xyz.sort()
+        masif_embed = [f.replace('predcoords.npy', 'predfeatures_emb1.npy') for f in masif_xyz]
     else:
         pdb, chain = model.split('_')
-        masif_xyz = Path_masif + f'/{pdb}{chain}_{chain}_predcoords.npy'
-        masif_embed = Path_masif + f'/{pdb}{chain}_{chain}_predfeatures_emb1.npy'
+        masif_xyz = [Path_masif + f'/{pdb}{chain}_{chain}_predcoords.npy']
+        masif_embed = [Path_masif + f'/{pdb}{chain}_{chain}_predfeatures_emb1.npy']
+    
+    masif_xyz = [f for f in masif_xyz if os.path.isfile(f)]
+    masif_embed = [f for f in masif_embed if os.path.isfile(f)]
+    assert len(masif_xyz) == len(masif_embed)
         
     # for sitemap, read from a merged file
     if os.path.isfile(f_sitemap):
@@ -142,11 +146,11 @@ if __name__ == '__main__':
         arocage_coords = []
     
     # for masif, given a cutoff, find patches above a certain PPI propensity score cutoff (this step may require open3d), generate point sets
-    if os.path.isfile(masif_xyz) and os.path.isfile(masif_embed):
-        masif_coords = readMasifSitePointCloud(masif_xyz, masif_embed, masif_cut)
-    else:
-        masif_coords = []
+    masif_coords = []
     
+    for i in range(len(masif_xyz)):
+        masif_coords.extend(readMasifSitePointCloud(masif_xyz[i], masif_embed[i], masif_cut))
+
     
     # measure the distance between each point sets (feature engineering)
     site_coords = sitemap_coords.copy()

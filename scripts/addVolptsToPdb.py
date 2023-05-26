@@ -5,8 +5,6 @@ import pandas as pd
 from prody import *
 from scipy.spatial.distance import cdist
 
-Path_masif = '/home/fzheng/work/projects/masif/output'
-
 
 if __name__ == '__main__':
     
@@ -17,8 +15,11 @@ if __name__ == '__main__':
     parser.add_argument('--original', nargs=2, 
                        default=['/home/fzheng/work/PDB/processed/pdb_single_chain', 
                                '/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif'])
+    parser.add_argument('--masif_path', default="/home/fzheng/work/projects/masif")
     args = parser.parse_args()
     model = args.model
+    Path_masif = args.masif_path + '/output'
+    
     df_desc = pd.read_csv(args.table, sep='\t')
     df_desc = df_desc[df_desc['SiteScore'].notnull()]
     df_desc_sub = df_desc[df_desc['Model ID'] == model]
@@ -75,7 +76,8 @@ if __name__ == '__main__':
     # merge without MASIF
     
     df['Hotspot Index'] = np.arange(1, df.shape[0]+1)
-    
+    df.to_csv(f'{model}.site_reindexed.tsv', sep='\t', index=False)
+
     fs = df['File'].tolist()
     sites = [parsePDB(f) for f in fs]
     
@@ -86,14 +88,7 @@ if __name__ == '__main__':
     while chr(new_chid) in chids_in_main:
         new_chid += 1
     new_chid = chr(new_chid)
-    
-    
-    if src_db == 'AF':
-        uniprot = model.split('_')[1]
-        masif_src = f'{Path_masif}/{uniprot}_A/pointcloud.pdb'
-    else:
-        pdb, chain = model.split('_')
-        masif_src = f'{Path_masif}/{pdb}{chain}_{chain}/pointcloud.pdb'
+
     
     resnum_start=1
     for i in range(len(sites)):
@@ -111,15 +106,28 @@ if __name__ == '__main__':
     outpdb = f'{model}.src_volpts_only.pdb'
     writePDB(outpdb, combined)
     
-    if os.path.isfile(masif_src):
-
-        coordPDB = parsePDB(masif_src)
+    # merge with MASIF
+    
+    if src_db == 'AF':
+        uniprot = model.split('_')[1]
+        masif_src = glob.glob(f'{Path_masif}/{uniprot}-domain*_A/pointcloud.pdb')
+        masif_src.sort()
+        if len(masif_src) == 0:
+            exit(0)
+    else:
+        pdb, chain = model.split('_')
+        masif_src = [f'{Path_masif}/{pdb}{chain}_{chain}/pointcloud.pdb']
+        if not os.path.isfile(masif_src[0]):
+            exit(0)
+            
+    for i in range(len(masif_src)):
+        coordPDB = parsePDB(masif_src[i])
         new_chid = chr(ord(new_chid)+1)
 
         coordPDB.setChids(new_chid)
+        coordPDB.setResnums(i+1)
         combined = combined + coordPDB
-        
+
     outpdb = f'{model}.src_volpts_masif.pdb'
     writePDB(outpdb, combined)
     
-    df.to_csv(f'{model}.site_reindexed.tsv', sep='\t', index=False)

@@ -1,15 +1,6 @@
-import os, argparse
+import os, argparse, glob
 import numpy as np
 import pandas as pd
-
-Path_masif = '/home/fzheng/work/projects/masif/output'
-
-def checkMasifExist(model, uid):
-    if model.startswith('AF_'):
-        return os.path.isfile(Path_masif + f'/{uid}_A/pointcloud.pdb')
-    else:
-        p, c = model.split('_')
-        return os.path.isfile(Path_masif + f'/{p}{c}_{c}/pointcloud.pdb')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
@@ -29,7 +20,7 @@ if __name__ == '__main__':
     dict_uid_2_symbol = {row['Uniprot']:row['Symbol'] for _, row in df_uids.iterrows()}
     
     df_savail = pd.read_csv(args.savail, sep='\t')
-    df_savail = df_savail[df_savail['Experiment'].isin(['diffraction', 'EM'])]
+    df_savail = df_savail[df_savail['Experiment'].isin(['diffraction', 'EM']) & (df_savail['Bioassembly ID'] ==1)]
     high_resolu = df_savail[df_savail['Resolution'] < 3]['PDB_CHAIN']
     
     df_aro = pd.read_csv(args.aro, sep='\t')
@@ -61,10 +52,10 @@ if __name__ == '__main__':
     df_geo.loc[df_geo['InterPro_Accession'].isin(bad_dom), 'Domain_flag'] = 'Bad'
     df_geo.loc[df_geo['InterPro_Accession'].isin(good_dom), 'Domain_flag'] = 'Good'
     
-    df_geo1 = df_geo[(df_geo['MinMedianDist_AnotherSite'] < 6) & 
-                       (df_geo['MinMedianDist_Masif_0.6up'] < 4.5) & 
+    df_geo1 = df_geo[(df_geo['MinMedianDist_AnotherSite'] < 5.5) & 
+                       (df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
                        (df_geo['Domain_flag'] != 'Bad')]
-    df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 4.5) & 
+    df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
                        (df_geo['Domain_flag'] != 'Bad')]
     
     
@@ -103,7 +94,7 @@ if __name__ == '__main__':
         models_pdb = sorted(df_savail[df_savail['Uniprot']==u]['PDB_CHAIN'])
         models_af = sorted(np.unique(df_dom[(df_dom['Uniprot']==u) & (df_dom['Model ID'].str.startswith('AF_'))]['Model ID']))
         if len(models_af) == 0:
-            models_af = [f'AF_{u}F1']
+            models_af = [f'AF_{u}_F1']
         models = models_af + models_pdb
         source_db = ['AF' for m in models_af] + ['PDB' for m in models_pdb]
         
@@ -113,8 +104,6 @@ if __name__ == '__main__':
     df_struct = pd.DataFrame.from_records(records_struct,
                                          columns=['Model', 'Uniprot', 'Symbol', 'Source DB'])
     
-    df_struct['hasMasif'] = df_struct.apply(lambda row : checkMasifExist(row['Model'], row['Uniprot']) , axis=1)
-    df_struct = df_struct[df_struct['hasMasif']]
         
     ## count number of each feature type; at this moment, there is no way to distinguish zero or NA for SiteMap
     df_struct['No. aromatic cages'] = df_struct['Model'].apply(lambda x: np.sum(df_aro['Model ID']==x) )
@@ -124,13 +113,12 @@ if __name__ == '__main__':
     
     
     
-    df_struct.loc[df_struct['No. SiteMap sites']==0, 'No. SiteMap sites'] = 'Missing'
-    df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'Missing'
+    df_struct.loc[df_struct['No. SiteMap sites']==0, 'No. SiteMap sites'] = 'No data'
+    df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
 
     df_struct.sort_values(['No. T1 sites', 'No. T2 sites', 'No. SiteMap sites'], 
                           ascending=[False, False, False], inplace=True)
-    df_struct = df_struct[df_struct['No. SiteMap sites'].notnull() | df_struct['No. aromatic cages'].notnull()]
-    df_struct.drop('hasMasif', axis=1, inplace=True)
+    df_struct = df_struct[(df_struct['No. SiteMap sites'] != "No data") | (df_struct['Source DB'] == 'AF')]
     df_struct.reset_index(inplace=True, drop=True)
     df_struct.to_csv('e3site_structures.tsv', sep='\t', index=False)
     

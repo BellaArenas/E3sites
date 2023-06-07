@@ -124,7 +124,7 @@ process addVolptsToPdb {
     // allstruct contains the original structure and all volpts for this model
     
     output:
-        tuple path("${model}.src_volpts_only.pdb"), path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv")
+        tuple path("${model}.src_volpts_only.pdb"), path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv"), optional: true
     
     publishDir "$launchDir/structs/$model", mode: 'copy'
     
@@ -170,13 +170,13 @@ process concat_sitemap_table {
     lsTables=($allTables)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allTables
-    cat $allTables | sort -k 1 > tmp.tsv
-    echo -e \"\$header\" | cat - tmp.tsv > sitemap_aggregated.tsv
+    echo -e \"\$header\" | cat - $allTables > sitemap_aggregated.tsv
     """
     
 }
 
 process concat_geo_features {
+    
     input:
         path allGeoFiles
     
@@ -189,7 +189,7 @@ process concat_geo_features {
     lsTables=($allGeoFiles)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allGeoFiles
-    cat $allGeoFiles | sort -k 1 > tmp.tsv
+    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k9,9n > tmp.tsv
     echo -e \"\$header\" | cat - tmp.tsv > siteGeoFeatures_aggregated.tsv
     """
 }
@@ -212,7 +212,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $uniprotTable --savail $structAvailTable --aro $arocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable
+    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable
     """
     
 }

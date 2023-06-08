@@ -87,6 +87,27 @@ if __name__ == '__main__':
     df_sm_tier.to_csv('compchem_hotspots_indexed_Tier.tsv', sep='\t', index=False)
     
     
+    # also create a table which concatenate all features (arocage + compchem + domains)
+    df_aro_tier['Feature'] = 'Arocage'
+    df_sm_tier['Feature'] = 'SiteMap'
+    df_dom['Feature'] = 'Domain'
+    
+    df_aro_tier.rename(columns = {"Auth residue numbers ordered" : "Author indices",
+                                 "Uniprot residue numbers ordered" : "Uniprot indices"},
+                       inplace=True)
+    df_dom.rename(columns = {"name" : "Domain name",
+                            "Annotation start/end in structure (PDB index)" : "Author indices",
+                            "Annotation start/end in structure (Uniprot index)" : "Uniprot indices"},
+                 inplace=True)
+    df_dom.sort_values('InterPro acc', inplace=True)
+    df_dom['Hotspot Index'] = None
+    
+    df_feature = pd.concat([df_aro_tier, df_sm_tier, df_dom])
+    
+    feature_cols = ['Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 'Domain name', 'InterPro acc', 'Hotspot Index', 'SiteScore', 'Dscore', 'volume', 'size']
+    df_feature = df_feature[feature_cols]
+    df_feature.to_csv('e3site_features.tsv', sep='\t', index=False)
+    
     # make structure tables
     
     records_struct = []

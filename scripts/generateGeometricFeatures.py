@@ -156,6 +156,7 @@ if __name__ == '__main__':
     site_coords = sitemap_coords.copy()
     site_coords.extend(arocage_coords)
     Nsite, Nmasif = len(site_coords), len(masif_coords)
+    Nsitemap, Narocage = len(sitemap_coords), len(arocage_coords)
     
     if os.path.isfile(f_sitemap):
         annots = residuesNearPointCloud(site_coords, f_sitemap, df_annot_sub)
@@ -191,18 +192,28 @@ if __name__ == '__main__':
     
     records = []
     for i in range(Nsite):
-        if i < len(sitemap_coords):
+        min_distance_2_another_sitetype = np.Inf
+        min_median_distance_2_another_sitetype = np.Inf
+        if i < Nsitemap:
             siteType = 'SiteMap'
+            if Narocage > 0: # no arocage
+                min_distance_2_another_sitetype = dist_between_two_sites_min[i, Nsitemap:].min()
+                min_median_distance_2_another_sitetype = dist_between_two_sites_median[i, Nsitemap:].min()
         else:
             siteType = 'AroCage'
+            if Nsitemap > 0:
+                min_distance_2_another_sitetype = dist_between_two_sites_min[i, :Nsitemap].min()
+                min_median_distance_2_another_sitetype = dist_between_two_sites_median[i, :Nsitemap].min()
+                
         
         if len(annots) > 0:
             site_annot = annots[i]
         else:
             site_annot = (None, None)
         
-        min_distance_2_another_site = dist_between_two_sites_min[i, :].min()
-        min_median_distance_2_another_site = dist_between_two_sites_median[i, :].min()
+        # min_distance_2_another_site = dist_between_two_sites_min[i, :].min()
+        # min_median_distance_2_another_site = dist_between_two_sites_median[i, :].min()
+        
         
         if Nmasif > 0:
             min_distance_2_masif = dist_between_sites_and_masif_min[i, :].min()
@@ -211,7 +222,8 @@ if __name__ == '__main__':
             min_distance_2_masif = np.Inf
             min_median_distance_2_masif = np.Inf
         
-        records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_site, min_median_distance_2_another_site, min_distance_2_masif, min_median_distance_2_masif))
+        # records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_site, min_median_distance_2_another_site, min_distance_2_masif, min_median_distance_2_masif))
+        records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_sitetype, min_median_distance_2_another_sitetype, min_distance_2_masif, min_median_distance_2_masif))
         
 
     # for each site, calculate features
@@ -220,9 +232,8 @@ if __name__ == '__main__':
                                                  'MinDist_AnotherSite', 'MinMedianDist_AnotherSite', 
                                                  f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up'])
     
-    n_sitemap = np.sum(df_out['SiteType'] == 'SiteMap')
     df_out['FeatureIndex'] = np.array(df_out.index) +1
-    df_out.loc[df_out['SiteType'] != 'SiteMap', 'FeatureIndex'] -= n_sitemap
+    df_out.loc[df_out['SiteType'] != 'SiteMap', 'FeatureIndex'] -= Nsitemap
         
     for c in df_out.columns.tolist()[4:]:
         df_out[c] = round(df_out[c], 2)

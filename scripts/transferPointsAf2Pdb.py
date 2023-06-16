@@ -30,7 +30,7 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--sitemap', required=True) # a model ID
-    parser.add_argument('--model', required=Tlrue)
+    parser.add_argument('--model', required=True)
     parser.add_argument('--tmfiles', nargs='+')
     parser.add_argument('--tm_cut', type=float, default=0.8)
     parser.add_argument('--pdb_path', default="/home/fzheng/work/PDB/processed/pdb_single_chain")

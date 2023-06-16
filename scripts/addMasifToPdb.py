@@ -1,0 +1,57 @@
+import os, sys, glob, argparse
+import numpy as np
+import pandas as pd
+
+from prody import *
+
+if __name__ == '__main__':
+    
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--model', required=True) # a model ID
+    parser.add_argument('--original', nargs=2, 
+                       default=['/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif',
+                                '/home/fzheng/work/PDB/processed/pdb_single_chain'])
+    parser.add_argument('--masif_path', default="/home/fzheng/work/projects/masif/output")
+    args = parser.parse_args()
+    
+    model = args.model
+    Path_masif = args.masif_path + '/output'
+    
+    src_db = 'PDB'
+    if model.startswith('AF'):
+        src_db = 'AF'
+        src_pdb = f'{args.original[0]}/{model.replace("_", "-")}-model_v3.pdb'
+    else:
+        src_pdb = f'{args.original[1]}/{model[1:3]}/{model}.pdb'
+    
+    if src_db == 'AF':
+        uniprot = model.split('_')[1]
+        masif_src = glob.glob(f'{Path_masif}/{uniprot}-domain*_A/pointcloud.pdb')
+        masif_src.sort()
+    else:
+        pdb, chain = model.split('_')
+        masif_src = [f'{Path_masif}/{pdb}{chain}_{chain}/pointcloud.pdb']
+    
+    if len(masif_src) == 0:
+        os.system(f'cp {src_pdb} {model}.add_masif.pdb') # still create a structure for downstream, but won't have MASIF cloud
+        exit(0)
+            
+    combined = parsePDB(src_pdb)
+    chids_in_main = np.unique(combined.getChids())
+    new_chid = ord('A')
+    while chr(new_chid) in chids_in_main:
+        new_chid += 1
+    new_chid = chr(new_chid)
+    
+    for i in range(len(masif_src)):
+        if not os.path.isfile(masif_src[i]): 
+            continue
+        coordPDB = parsePDB(masif_src[i])
+        new_chid = chr(ord(new_chid)+1)
+
+        coordPDB.setChids(new_chid)
+        coordPDB.setResnums(i+1)
+        combined = combined + coordPDB
+
+    outpdb = f'{model}.add_masif.pdb'
+    writePDB(outpdb, combined)

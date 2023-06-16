@@ -37,7 +37,7 @@ if __name__ == "__main__":
     
     df = pd.read_csv(args.df, sep='\t')
     if args.uniprot != None:
-        df = df[df['Uniprot'] == args.uniprot]
+        df = df[df['Uniprot'] == args.uniprot] # okay if being empty
     
     dict_dssp = {}
     

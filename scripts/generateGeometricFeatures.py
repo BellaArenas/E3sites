@@ -30,9 +30,11 @@ def readMasifSitePointCloud(xyz_file, embed_file, cutoff, min_patch_size = 500):
     return arr_list
 
 
-def readSiteMapPointCloud(pdb):
-    vpt = parsePDB(pdb).select('resname vpt')
+def readSiteMapPointCloud(mol):
+    vpt = mol.select('resname vpt')
     arr_list = []
+    if vpt == None:
+        return arr_list
     
     for n in np.unique(vpt.getResnums()):
         vptres = vpt.select(f'resnum {n}')
@@ -41,10 +43,9 @@ def readSiteMapPointCloud(pdb):
     return arr_list
 
 
-def readAroCagePointCloud(pdb, reslists): # reslist separated 
+def readAroCagePointCloud(mol, reslists): # reslist separated 
     
     arr_list = []
-    mol = parsePDB(pdb)
     for resls in reslists:
         selstr = ' or '.join([f'(resnum {x})' for x in resls.split(',')])
         cage = mol.select(f'{selstr} and protein and sidechain')
@@ -54,9 +55,9 @@ def readAroCagePointCloud(pdb, reslists): # reslist separated
     return arr_list
 
 
-def residuesNearPointCloud(arr_list, pdb, df_annot_sub, n_res = 15):
+def residuesNearPointCloud(arr_list, mol, df_annot_sub, n_res = 15):
     
-    prot = parsePDB(pdb).select('protein and ca')
+    prot = mol.select('protein and ca')
     
     best_annots = []
     
@@ -114,7 +115,7 @@ if __name__ == '__main__':
     
     df_arocage = pd.read_csv(args.arocage, sep='\t')
     
-    f_sitemap = model + '.src_volpts_only.pdb' # use this file without MASIF
+    f_sitemap = model + '.src_volpts_masif.pdb' # use this file without MASIF
     
     if model.startswith('AF'):
         uniprot = model.split('_')[1]
@@ -131,17 +132,15 @@ if __name__ == '__main__':
     assert len(masif_xyz) == len(masif_embed)
         
     # for sitemap, read from a merged file
-    if os.path.isfile(f_sitemap):
-        sitemap_coords = readSiteMapPointCloud(f_sitemap)
-    else:
-        sitemap_coords = []
+    mol = parsePDB(f_sitemap)
+    sitemap_coords = readSiteMapPointCloud(mol)
 
     # for Arocage, read from an original file (TODO)
     df_arocage_sub = df_arocage[df_arocage['Model ID'] == model]
     
     if df_arocage_sub.shape[0]:    
         auth_res_sets = df_arocage_sub['Auth residue numbers ordered'].tolist()
-        arocage_coords = readAroCagePointCloud(f_sitemap, auth_res_sets)
+        arocage_coords = readAroCagePointCloud(mol, auth_res_sets)
     else:
         arocage_coords = []
     
@@ -158,10 +157,18 @@ if __name__ == '__main__':
     Nsite, Nmasif = len(site_coords), len(masif_coords)
     Nsitemap, Narocage = len(sitemap_coords), len(arocage_coords)
     
-    if os.path.isfile(f_sitemap):
-        annots = residuesNearPointCloud(site_coords, f_sitemap, df_annot_sub)
-    else:
-        annots = []
+    if Nsite == 0: # write an empty dataframe
+        df_out = pd.DataFrame.from_records([],
+                                      columns = ['Model ID', 'SiteType', 'InterPro_Name', 'InterPro_Accession',
+                                                 'MinDist_AnotherSite', 'MinMedianDist_AnotherSite', 
+                                                 f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up',
+                                                'FeatureIndex'])
+        f_out = f'{model}.SiteGeometricFeatures_{masif_cut}_{radius}.tsv'
+        df_out.to_csv(f_out, sep='\t', index=False)
+        exit(0)
+        
+    
+    annots = residuesNearPointCloud(site_coords, mol, df_annot_sub)
     
     dist_between_two_sites_min = np.zeros((Nsite, Nsite))
     dist_between_two_sites_median = np.zeros((Nsite, Nsite))

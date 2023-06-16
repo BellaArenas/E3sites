@@ -11,6 +11,8 @@ if __name__ == '__main__':
     parser.add_argument('--dom', required=True)
     parser.add_argument('--domdef', required=True)
     parser.add_argument('--geo', required=True)
+    parser.add_argument('--md_failed', required=True)
+    parser.add_argument('--md_attempt', required=True)
     args = parser.parse_args()
     
     # read inputs
@@ -132,9 +134,13 @@ if __name__ == '__main__':
     df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo1['Model ID']==x) )
     df_struct['No. T2 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo2['Model ID']==x) )
     
+    uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
+    uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]
     
-    
-    df_struct.loc[df_struct['No. SiteMap sites']==0, 'No. SiteMap sites'] = 'No data'
+    df_struct.loc[ (df_struct['No. SiteMap sites']==0) & df_struct['Uniprot'].isin(uniprotIds_failed), 
+                  'No. SiteMap sites'] = 'No data'
+    df_struct.loc[ (df_struct['No. SiteMap sites']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
+                 'No. SiteMap sites'] = 'No data'
     df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
 
     df_struct.sort_values(['No. T1 sites', 'No. T2 sites', 'No. SiteMap sites'], 
@@ -143,14 +149,20 @@ if __name__ == '__main__':
     df_struct.reset_index(inplace=True, drop=True)
     df_struct.to_csv('e3site_structures.tsv', sep='\t', index=False)
     
+    uniprotIds_missing = np.unique(df_struct.loc[df_struct['No. SiteMap sites'] == "No data", 'Uniprot'])
+    
     # make gene tables
     df_gene = df_uids.copy()
-    df_gene['Best site tier'] = 3
+    df_gene['Best site tier'] = '3'
     df_gene['Has T1 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T1 sites'].sum()>0)
     df_gene['Has T2 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T2 sites'].sum()>0)
     df_gene['No. structures'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x].shape[0])
-    df_gene.loc[df_gene['Has T2 sites'], 'Best site tier'] = 2
-    df_gene.loc[df_gene['Has T1 sites'], 'Best site tier'] = 1
+    df_gene.loc[df_gene['Has T2 sites'], 'Best site tier'] = '2'
+    df_gene.loc[df_gene['Has T1 sites'], 'Best site tier'] = '1'
+    
+    # if genes have sitemap missing data, add a star
+    
+    df_gene.loc[df_gene['Uniprot'].isin(uniprotIds_missing), 'Best site tier'] += '*'
 
     df_gene['showcase'] = (df_gene['Symbol'] == 'CRBN')
     

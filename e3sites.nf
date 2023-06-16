@@ -10,19 +10,21 @@ params.domainTable = "$baseDir/inputs/UPS_struct_annot_20230420.tsv"
 params.domainDefTable = "$baseDir/inputs/domain_types_definition.csv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
 params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
+params.structDir = "$baseDir/inputs/structs/"
+params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" // catalog of PDB files profiled in this analysis
+params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
+params.mxmdFailed = "$baseDir/inputs/MXMD_failed.txt"
 
 params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
 params.humanUniprotTable = "/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv"
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
 params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/pdb"
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
-params.masifPath = "/home/fzheng/work/projects/masif/"
-
+params.masifPath = "/home/fzheng/work/projects/masif"
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
 params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"
 
-params.structDir = "$baseDir/inputs/structs"
 
 process arocageMapResidue {
     input: 
@@ -113,18 +115,32 @@ process concat_arocage_table {
     """
 }
 
+
+process addMasifToPdb {
+    input:
+        val model
+        val structAFfull
+        val structPDB
+        val masifPath
+    output:
+        path("${model}.add_masif.pdb")
+     
+    script:
+    """
+    python3 /home/fzheng/bin/e3sites/addMasifToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath
+    """
+}
+
+
 process addVolptsToPdb {
     
     input:
         tuple val(model), path(allstruct)
         path sitemapTable
-        val structPDB
-        val structAFfull
-        val masifPath
     // allstruct contains the original structure and all volpts for this model
     
     output:
-        tuple path("${model}.src_volpts_only.pdb"), path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv"), optional: true
+        tuple path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv")
     
     publishDir "$launchDir/structs/$model", mode: 'copy'
     
@@ -134,7 +150,7 @@ process addVolptsToPdb {
     if ( mydir.exists() == false ) { mydir.mkdirs() }
 
     """
-    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable --original $structAFfull $structPDB --masif_path $masifPath
+    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
     """
 }
 
@@ -142,7 +158,7 @@ process addVolptsToPdb {
 process generateGeometricFeatures {
         
     input:
-        path structFile // src_volpts.pdb
+        path structFile // add_masif_volpts.pdb
         path processedArocageTable
         path domainTable
         val masifPath
@@ -167,8 +183,7 @@ process concat_sitemap_table {
     publishDir "$launchDir", mode: 'copy'
     script:
     """
-    lsTables=($allTables)
-    header=`head -n 1 \$lsTables`
+    header=`cat $allTables | grep Model | head -n 1`
     sed -i '1d' $allTables
     echo -e \"\$header\" | cat - $allTables > sitemap_aggregated.tsv
     """
@@ -205,6 +220,8 @@ process makeDisplayTables {
         path processedArocageTable
         path domainTable
         path domainDefTable
+        path mxmdFailed
+        path mxmdAttempt
     output:
         path('*.tsv')
 
@@ -212,7 +229,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable
+    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_failed $mxmdFailed --md_attempt $mxmdAttempt
     """
     
 }
@@ -222,11 +239,12 @@ workflow {
     
     
     // list uniprot IDs
-    // uniprotIDs = Channel.fromPath(params.uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
+    // uniprotIDs = Channel.fromPath(params.E3uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
     
     // aromatic cage
     
     arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
+    
     uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()
     arocageFilterBuried( arocageMapResidue.out.combine(uniprotIDs), params.dsspPDB, params.dsspAFfull, params.dsspAFdom ) 
     arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
@@ -235,13 +253,21 @@ workflow {
     
     // site map
     
-    // originalStructs = Channel.fromPath( "${params.structDir}/original/*.pdb" ) // need to link to the original folder where the files are saved
-    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" ).map{ [ it.simpleName, it ] } //simpleName is the string before the first dot in filename, should name input files carefully
+    afIDs = Channel.fromPath(params.mxmdAttempted).splitCsv().map{ "${it[0]}" }
+    pdbIDs = Channel.fromPath(params.PDBtransferTable).splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
+    modelIDs = afIDs.concat(pdbIDs)
     
+    addMasifToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath) // also need a list of PDB
     
-    addVolptsToPdb(volptsStructs.groupTuple(), params.sitemapTable, params.AFpath, params.PDBpath, params.masifPath)
+    masifStruct = addMasifToPdb.out.collect().flatten() 
+    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" )
+    
+    allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
+     
+    addVolptsToPdb(allStructs.groupTuple(), params.sitemapTable) //can't be cached, don't know why
+    
     addVolptsToPdb.out.flatten().branch {
-        struct: it.toString() =~ 'src_volpts_only'
+        struct: it.toString() =~ 'src_volpts_masif'
         table: it.extension == 'tsv'
             
     }
@@ -249,12 +275,12 @@ workflow {
     
     concat_sitemap_table(processedSitemap.table.collect())
     
-//     // put everything together
+    // put everything together
     
     allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath).flatten() // require local
     concat_geo_features(allGeoFiles.collect())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted)
     
     
 }

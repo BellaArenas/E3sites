@@ -204,7 +204,7 @@ process concat_geo_features {
     lsTables=($allGeoFiles)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allGeoFiles
-    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k9,9n > tmp.tsv
+    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k10,10n > tmp.tsv
     echo -e \"\$header\" | cat - tmp.tsv > siteGeoFeatures_aggregated.tsv
     """
 }

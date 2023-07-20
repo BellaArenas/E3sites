@@ -47,10 +47,16 @@ def readAroCagePointCloud(mol, reslists): # reslist separated
     
     arr_list = []
     for resls in reslists:
-        selstr = ' or '.join([f'(resnum {x})' for x in resls.split(',')])
-        cage = mol.select(f'{selstr} and protein and sidechain')
-        coords = cage.getCoords()
-        arr_list.append(coords)
+        arr_list_sub = []
+        for x in resls.split(','):
+            selstr = f'(resnum {x})'
+            cageres = mol.select(f'{selstr} and protein and sidechain')
+            coords = cageres.getCoords()
+        # selstr = ' or '.join([f'(resnum {x})' for x in resls.split(',')])
+        # cage = mol.select(f'{selstr} and protein and sidechain')
+        # coords = cage.getCoords()
+            arr_list_sub.append(coords)
+        arr_list.append(arr_list_sub)
     
     return arr_list
 
@@ -152,15 +158,14 @@ if __name__ == '__main__':
 
     
     # measure the distance between each point sets (feature engineering)
-    site_coords = sitemap_coords.copy()
-    site_coords.extend(arocage_coords)
-    Nsite, Nmasif = len(site_coords), len(masif_coords)
-    Nsitemap, Narocage = len(sitemap_coords), len(arocage_coords)
+    # site_coords = sitemap_coords.copy()
+    # site_coords.extend(arocage_coords)
+    Nmasif, Nsitemap, Narocage = len(masif_coords), len(sitemap_coords), len(arocage_coords)
     
-    if Nsite == 0: # write an empty dataframe
+    if Nsitemap == 0: # write an empty dataframe
         df_out = pd.DataFrame.from_records([],
                                       columns = ['Model ID', 'SiteType', 'InterPro_Name', 'InterPro_Accession',
-                                                 'MinDist_AnotherSite', 'MinMedianDist_AnotherSite', 
+                                                 'MinDist_Arocage', 'MinDist_Arocage_perRes', 'MinDist_Arocage_perRes_first3_variance',
                                                  f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up',
                                                 'FeatureIndex'])
         f_out = f'{model}.SiteGeometricFeatures_{masif_cut}_{radius}.tsv'
@@ -168,50 +173,56 @@ if __name__ == '__main__':
         exit(0)
         
     
-    annots = residuesNearPointCloud(site_coords, mol, df_annot_sub)
+    annots = residuesNearPointCloud(sitemap_coords, mol, df_annot_sub)
     
-    dist_between_two_sites_min = np.zeros((Nsite, Nsite))
-    dist_between_two_sites_median = np.zeros((Nsite, Nsite))
-    dist_between_sites_and_masif_min = np.zeros((Nsite, Nmasif))
-    dist_between_sites_and_masif_median = np.zeros((Nsite, Nmasif))
+    # dist_between_two_sites_min = np.zeros((Nsite, Nsite))
+    # dist_between_two_sites_median = np.zeros((Nsite, Nsite))
+    
+    if Narocage > 0:
+        
+        dist_between_sites_and_aro_min = np.ones((Nsitemap, Narocage)) * np.Inf
+        
+        for i in range(Nsitemap):
+            for j in range(Narocage):
+                pcd_i = sitemap_coords[i]
+                pcd_j = arocage_coords[j]
+                pcd_j = np.vstack(pcd_j)
+                dist_ij = cdist(pcd_i, pcd_j)
+                dist_between_sites_and_aro_min[i, j] = dist_ij.min()
+            
+        # now I know which arocage is the closest
+        
+    
+    dist_between_sites_and_masif_min = np.ones((Nsitemap, Nmasif)) * np.Inf
+    dist_between_sites_and_masif_median = np.ones((Nsitemap, Nmasif))
                                             
     
-    for i in range(Nsite):
-        dist_between_two_sites_min[i, i] = np.Inf
-        dist_between_two_sites_median[i, i] = np.Inf
-    
-    for i in range(Nsite-1):
-        for j in range(i+1, Nsite):
-            
-            pcd_i, pcd_j = site_coords[i], site_coords[j]
-            dist_ij = cdist(pcd_i, pcd_j)
-            dist_between_two_sites_min[i, j] = dist_ij.min()
-            dist_between_two_sites_min[j, i] = dist_ij.min()
-            dist_between_two_sites_median[i, j] = np.median(np.min(dist_ij, axis=1))
-            dist_between_two_sites_median[j, i] = np.median(np.min(dist_ij, axis=0))
-    
-    for i in range(Nsite):
+    for i in range(Nsitemap):
         for j in range(Nmasif):
-            pcd_i, pcd_j = site_coords[i], masif_coords[j]
+            pcd_i, pcd_j = sitemap_coords[i], masif_coords[j]
             dist_ij = cdist(pcd_i, pcd_j)
             dist_between_sites_and_masif_min[i, j] = dist_ij.min()
             dist_between_sites_and_masif_median[i, j] = np.median(np.min(dist_ij, axis=1))
     
+    
     records = []
-    for i in range(Nsite):
-        min_distance_2_another_sitetype = np.Inf
-        min_median_distance_2_another_sitetype = np.Inf
-        if i < Nsitemap:
-            siteType = 'SiteMap'
-            if Narocage > 0: # no arocage
-                min_distance_2_another_sitetype = dist_between_two_sites_min[i, Nsitemap:].min()
-                min_median_distance_2_another_sitetype = dist_between_two_sites_median[i, Nsitemap:].min()
-        else:
-            siteType = 'AroCage'
-            if Nsitemap > 0:
-                min_distance_2_another_sitetype = dist_between_two_sites_min[i, :Nsitemap].min()
-                min_median_distance_2_another_sitetype = dist_between_two_sites_median[i, :Nsitemap].min()
-                
+    for i in range(Nsitemap):
+        siteType = 'SiteMap'
+        min_distance_2_arocage = np.Inf
+
+        if Narocage > 0: # no arocage
+            min_distance_2_arocage = dist_between_sites_and_aro_min[i, :].min()
+            min_distance_arocage_id = dist_between_sites_and_aro_min[i, :].argmin()
+            
+            pcd_i = sitemap_coords[i]
+            pcd_j_s = arocage_coords[min_distance_arocage_id]
+            min_distance_perRes = [cdist(pcd_i, pcd_j).min() for pcd_j in pcd_j_s]
+            min_distance_perRes_best_3 = np.argsort(min_distance_perRes)[:3]
+            min_distance_perRes_variance = np.var(np.sort(min_distance_perRes)[:3])
+            
+            # figure out the names of these aromatic residues
+            used_arocage_residues = np.array(auth_res_sets[min_distance_arocage_id].split(','))[min_distance_perRes_best_3]
+            used_arocage_residues = ','.join(used_arocage_residues)
         
         if len(annots) > 0:
             site_annot = annots[i]
@@ -230,20 +241,23 @@ if __name__ == '__main__':
             min_median_distance_2_masif = np.Inf
         
         # records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_site, min_median_distance_2_another_site, min_distance_2_masif, min_median_distance_2_masif))
-        records.append((model, siteType, site_annot[0], site_annot[1], min_distance_2_another_sitetype, min_median_distance_2_another_sitetype, min_distance_2_masif, min_median_distance_2_masif))
+        records.append((model, siteType, site_annot[0], site_annot[1], 
+                        min_distance_2_arocage, used_arocage_residues, min_distance_perRes_variance, 
+                        min_distance_2_masif, min_median_distance_2_masif))
         
 
     # for each site, calculate features
     df_out = pd.DataFrame.from_records(records,
                                       columns = ['Model ID', 'SiteType', 'InterPro_Name', 'InterPro_Accession',
-                                                 'MinDist_AnotherSite', 'MinMedianDist_AnotherSite', 
+                                                 'MinDist_Arocage', 'MinDist_Arocage_perRes', 'MinDist_Arocage_perRes_first3_variance',
                                                  f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up'])
     
     df_out['FeatureIndex'] = np.array(df_out.index) +1
     df_out.loc[df_out['SiteType'] != 'SiteMap', 'FeatureIndex'] -= Nsitemap
         
     for c in df_out.columns.tolist()[4:]:
-        df_out[c] = round(df_out[c], 2)
+        if df_out[c].dtype == 'float': 
+            df_out[c] = round(df_out[c], 2)
     
     # output, one row per site
     f_out = f'{model}.SiteGeometricFeatures_{masif_cut}_{radius}.tsv'

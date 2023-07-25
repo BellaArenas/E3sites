@@ -54,26 +54,30 @@ if __name__ == '__main__':
     df_geo.loc[df_geo['InterPro_Accession'].isin(bad_dom), 'Domain_flag'] = 'Bad'
     df_geo.loc[df_geo['InterPro_Accession'].isin(good_dom), 'Domain_flag'] = 'Good'
     
-    df_geo1 = df_geo[(df_geo['MinDist_Arocage'] < 3.5) & 
+    df_geo1 = df_geo[(df_geo['MinMedianDist_Arocage'] < 5.5) & 
                      (df_geo['MinDist_Arocage_perRes_first3_variance'] < 0.2) &
                        (df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
                        (df_geo['Domain_flag'] != 'Bad')]
     df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
                        (df_geo['Domain_flag'] != 'Bad')]
-    
+    df_geo_1_1 = df_geo[(df_geo['MinDist_Arocage'] < 3.0) &
+                        (df_geo['MinDist_Arocage_perRes_first3_variance'] < 0.2) & 
+                       (df_geo['Domain_flag'] != 'Bad')]
     
     # assign aro, sitemap tables with tier
+
+    site_aro_t2 =  np.array(df_geo2[df_geo2['SiteType']=='AroCage']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='AroCage']['FeatureIndex'].astype(str))
     
-#     site_aro_t1 =  np.array(df_geo1[df_geo1['SiteType']=='AroCage']['Model ID'] + '_' + df_geo1[df_geo1['SiteType']=='AroCage']['FeatureIndex'].astype(str))
-#     site_aro_t2 =  np.array(df_geo2[df_geo2['SiteType']=='AroCage']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='AroCage']['FeatureIndex'].astype(str))
-#     site_aro_t2 = np.setdiff1d(site_aro_t2, site_aro_t1)
+    site_aro_near_sitemap = df_geo_1_1[df_geo_1_1['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo_1_1[df_geo_1_1['SiteType']=='SiteMap']['MinDist_Arocage_index'].astype(int).astype(str)
     
-#     df_aro_tier = df_aro.copy()
-#     df_aro_tier['Site ID'] = np.array(df_aro_tier['Model ID'] + '_' + df_aro_tier['Hotspot Index'].astype(str))
-#     df_aro_tier['Tier'] = None
-#     df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t1), 'Tier'] = 1
-#     df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t2), 'Tier'] = 2
-#     df_aro_tier.to_csv('results_after_cavity_and_connectivity_analysis_Tier.tsv', sep='\t', index=False)
+    site_aro_t1 = np.intersect1d(site_aro_t2, site_aro_near_sitemap)
+    
+    df_aro_tier = df_aro.copy()
+    df_aro_tier['Site ID'] = np.array(df_aro_tier['Model ID'] + '_' + df_aro_tier['Hotspot Index'].astype(str))
+    df_aro_tier['Tier'] = None
+    df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t1), 'Tier'] = 1
+    
+    df_aro_tier.to_csv('arocage_indexed_Tier.tsv', sep='\t', index=False)
     
     
     site_sm_t1 =  np.array(df_geo1[df_geo1['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo1[df_geo1['SiteType']=='SiteMap']['FeatureIndex'].astype(str))
@@ -91,11 +95,11 @@ if __name__ == '__main__':
     
     
     # also create a table which concatenate all features (arocage + compchem + domains)
-    df_aro['Feature'] = 'Arocage'
+    df_aro_tier['Feature'] = 'Arocage'
     df_sm_tier['Feature'] = 'SiteMap'
     df_dom['Feature'] = 'Domain'
     
-    df_aro.rename(columns = {"Auth residue numbers ordered" : "Author indices",
+    df_aro_tier.rename(columns = {"Auth residue numbers ordered" : "Author indices",
                                  "Uniprot residue numbers ordered" : "Uniprot indices"},
                        inplace=True)
     df_dom.rename(columns = {"name" : "Domain name",
@@ -105,7 +109,7 @@ if __name__ == '__main__':
     df_dom.sort_values('InterPro acc', inplace=True)
     df_dom['Hotspot Index'] = None
     
-    df_feature = pd.concat([df_sm_tier, df_aro, df_dom])
+    df_feature = pd.concat([df_sm_tier, df_aro_tier, df_dom])
     
     feature_cols = ['Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 'Domain name', 'InterPro acc', 'Hotspot Index', 'SiteScore', 'Dscore', 'volume', 'size']
     df_feature = df_feature[feature_cols]
@@ -132,8 +136,11 @@ if __name__ == '__main__':
     ## count number of each feature type; at this moment, there is no way to distinguish zero or NA for SiteMap
     df_struct['No. aromatic cages'] = df_struct['Model'].apply(lambda x: np.sum(df_aro['Model ID']==x) )
     df_struct['No. SiteMap sites'] = df_struct['Model'].apply(lambda x: np.sum(df_sm['Model ID']==x) )
-    df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo1['Model ID']==x) )
-    df_struct['No. T2 sites'] = df_struct['Model'].apply(lambda x: np.sum(df_geo2['Model ID']==x) )
+    df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: 
+                                                         np.sum(df_aro_tier[df_aro_tier['Tier'] == 1]['Model ID']==x)
+                                                        + np.sum(df_sm_tier[df_sm_tier['Tier'] == 1]['Model ID']==x)) #TODO
+    df_struct['No. T1, T2 sites'] = df_struct['Model'].apply(lambda x: 
+                                                             np.sum(df_geo2['Model ID']==x) )
     
     uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
     uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]
@@ -144,7 +151,7 @@ if __name__ == '__main__':
                  'No. SiteMap sites'] = 'No data'
     df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
 
-    df_struct.sort_values(['No. T1 sites', 'No. T2 sites', 'No. SiteMap sites'], 
+    df_struct.sort_values(['No. T1 sites', 'No. T1, T2 sites', 'No. SiteMap sites'], 
                           ascending=[False, False, False], inplace=True)
     df_struct = df_struct[(df_struct['No. SiteMap sites'] != "No data") | (df_struct['Source DB'] == 'AF')]
     df_struct.reset_index(inplace=True, drop=True)
@@ -156,7 +163,7 @@ if __name__ == '__main__':
     df_gene = df_uids.copy()
     df_gene['Best site tier'] = '3'
     df_gene['Has T1 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T1 sites'].sum()>0)
-    df_gene['Has T2 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T2 sites'].sum()>0)
+    df_gene['Has T2 sites'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x]['No. T1, T2 sites'].sum()>0)
     df_gene['No. structures'] = df_gene['Uniprot'].apply(lambda x: df_struct[df_struct['Uniprot']==x].shape[0])
     df_gene.loc[df_gene['Has T2 sites'], 'Best site tier'] = '2'
     df_gene.loc[df_gene['Has T1 sites'], 'Best site tier'] = '1'

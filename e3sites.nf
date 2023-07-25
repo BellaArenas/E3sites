@@ -204,7 +204,7 @@ process concat_geo_features {
     lsTables=($allGeoFiles)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allGeoFiles
-    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k10,10n > tmp.tsv
+    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k12,12n > tmp.tsv
     echo -e \"\$header\" | cat - tmp.tsv > siteGeoFeatures_aggregated.tsv
     """
 }
@@ -264,7 +264,7 @@ workflow {
     
     allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
      
-    addVolptsToPdb(allStructs.groupTuple(), params.sitemapTable) //can't be cached, don't know why
+    addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable) //can't be cached, don't know why
     
     addVolptsToPdb.out.flatten().branch {
         struct: it.toString() =~ 'src_volpts_masif'

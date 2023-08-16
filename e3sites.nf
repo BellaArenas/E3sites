@@ -24,6 +24,7 @@ params.masifPath = "/home/fzheng/work/projects/masif"
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
 params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"
+params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
 
 
 process arocageMapResidue {
@@ -60,7 +61,6 @@ process arocageFilterBuried {
     mv arocageProcessed_fb.tsv ${uniprot}.arocageProcessed_fb.tsv
     """
 }
-
 
 
 process arocageFilterOccupied {
@@ -174,6 +174,7 @@ process generateGeometricFeatures {
     
 }
 
+
 process concat_sitemap_table {
     input:
         path allTables
@@ -189,6 +190,7 @@ process concat_sitemap_table {
     """
     
 }
+
 
 process concat_geo_features {
     
@@ -235,6 +237,28 @@ process makeDisplayTables {
 }
 
 
+process makePymolSession {
+    
+    input:
+        path structFile
+        path tsvFiles
+        val pymolPath
+        
+    output:
+        path "${model}.pse"
+        
+        
+    publishDir "$launchDir/structs/$model", mode: 'copy'
+    
+    script:
+    model = structFile.simpleName
+    """
+    python3 /home/fzheng/bin/e3sites/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
+    ${pymolPath} -cq /home/fzheng/bin/e3sites/makePymolSession_2.py -- params.json
+    """
+    
+}
+
 workflow {
     
     
@@ -259,28 +283,28 @@ workflow {
     
     addMasifToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath) // also need a list of PDB
     
-    masifStruct = addMasifToPdb.out.collect().flatten() 
+    masifStruct = addMasifToPdb.out.toSortedList().flatten() 
     volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" )
     
     allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
      
     addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable) //can't be cached, don't know why
     
-    addVolptsToPdb.out.flatten().branch {
+    addVolptsToPdb.out.toSortedList().flatten().branch {
         struct: it.toString() =~ 'src_volpts_masif'
         table: it.extension == 'tsv'
             
     }
     .set { processedSitemap }
     
-    concat_sitemap_table(processedSitemap.table.collect())
+    concat_sitemap_table(processedSitemap.table.toSortedList())
     
     // put everything together
     
-    allGeoFiles = generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath).flatten() // require local
-    concat_geo_features(allGeoFiles.collect())
+    generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath) // require local
+    concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted)
     
-    
+    makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

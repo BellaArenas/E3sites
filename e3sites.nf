@@ -2,10 +2,10 @@
 nextflow.enable.dsl = 2
 
 // change input parameters when needed
-// recommend to run locally
+// require to run locally
 
 params.E3uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
-params.arocageTable = "$baseDir/inputs/bb_2_hits_cat.tsv"
+// params.arocageTable = "$baseDir/inputs/bb_2_hits_cat.tsv"
 params.domainTable = "$baseDir/inputs/UPS_struct_annot_20230420.tsv"
 params.domainDefTable = "$baseDir/inputs/domain_types_definition.csv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
@@ -15,6 +15,7 @@ params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" //
 params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
 params.mxmdFailed = "$baseDir/inputs/MXMD_failed.txt"
 
+// outside resource
 params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
 params.humanUniprotTable = "/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv"
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
@@ -24,7 +25,49 @@ params.masifPath = "/home/fzheng/work/projects/masif"
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
 params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"
+
+// outside tools
 params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
+params.confind = "/home/fzheng/work/tools/confind"
+params.rotLib = "/home/fzheng/work/tools/rotlibs" // used by confind
+
+
+
+process arocageFindTriangles {
+    input:
+        val model
+        val structAFfull
+        val structPDB
+        val confindPath
+        val rotLib
+        
+    output:
+        path "${model}_triangles.tsv"
+            
+    script:
+    """
+    python3 /home/fzheng/bin/e3sites/arocageFindTriangles.py --model $model --path_struct $structAFfull $structPDB --path_confind $confindPath $rotLib
+    """
+}
+
+
+process concat_aro_triangles {
+    input:
+        path allTables
+    output:
+        path "arocageTriangles.tsv"
+    
+    publishDir "$launchDir/arocage_processing", mode: 'copy'
+    
+    script:
+    """
+    lsTables=($allTables)
+    header=`head -n 1 \$lsTables`
+    sed -i '1d' $allTables
+    cat $allTables | sort -t\$'\t' -k1,3 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > arocageTriangles.tsv
+    """
+}
 
 
 process arocageMapResidue {
@@ -265,16 +308,6 @@ workflow {
     // list uniprot IDs
     // uniprotIDs = Channel.fromPath(params.E3uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
     
-    // aromatic cage
-    
-    arocageMapResidue( params.arocageTable, params.siftTable, params.humanUniprotTable )
-    
-    uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()
-    arocageFilterBuried( arocageMapResidue.out.combine(uniprotIDs), params.dsspPDB, params.dsspAFfull, params.dsspAFdom ) 
-    arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
-    arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
-    processedArocageTable = concat_arocage_table(arocageConcatOverlapping.out.collect())
-    
     // site map
     
     afIDs = Channel.fromPath(params.mxmdAttempted).splitCsv().map{ "${it[0]}" }
@@ -298,6 +331,19 @@ workflow {
     .set { processedSitemap }
     
     concat_sitemap_table(processedSitemap.table.toSortedList())
+    
+    
+    // aromatic cage
+    
+    arocageFindTriangles(modelIDs, params.AFpath, params.PDBpath, params.confind, params.rotLib)
+    concat_aro_triangles(arocageFindTriangles.out.toSortedList())
+    
+    arocageMapResidue( concat_aro_triangles.out, params.siftTable, params.humanUniprotTable )
+    uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()
+    arocageFilterBuried( arocageMapResidue.out.combine(uniprotIDs), params.dsspPDB, params.dsspAFfull, params.dsspAFdom ) 
+    arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
+    arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
+    processedArocageTable = concat_arocage_table(arocageConcatOverlapping.out.collect())
     
     // put everything together
     

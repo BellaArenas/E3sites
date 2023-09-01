@@ -41,8 +41,8 @@ def findBlockedCavity(row):
                 res_atom_groups = [pdb.select(f'resnum `{r}` and (not hydrogen)'), pdb.select(f'resnum `{r}` and sidechain and (not hydrogen)')]
             except:
                 continue
-            # new: doesn't count if the nearby residue is also aromatic
-            if res_atom_groups[0].getResnames()[0] in ['HIS', 'PHE', 'TYR', 'TRP']:
+            # new: doesn't count if the nearby residue is also aromatic, or small
+            if res_atom_groups[0].getResnames()[0] in ['HIS', 'PHE', 'TYR', 'TRP', 'ALA', 'GLY']:
                 continue
             
             for res_atoms in res_atom_groups:

@@ -75,7 +75,7 @@ if __name__ == "__main__":
         for i, j in itertools.combinations(df_sub.index.tolist(), 2):
             res_i = df_sub.loc[i, 'Auth residue numbers ordered'].split(',')
             res_j = df_sub.loc[j, 'Auth residue numbers ordered'].split(',')
-            if np.intersect1d(res_i, res_j).size > 0:
+            if np.intersect1d(res_i, res_j).size > 1:
                 edge_list.append((i, j))
     net = nx.from_edgelist(edge_list)
     conncomp = list(nx.connected_components(net))

@@ -2,7 +2,7 @@ import os, sys, glob, argparse, re
 import pandas as pd
 import numpy as np
 
-def label_to_auth(pdb, cids, resnums):
+def label_to_auth(pdb, cids, resnums): # Not used in new Arocage
     
     cids = cids.split(',')
     resnums = resnums.split(',')
@@ -58,18 +58,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     df = pd.read_csv(args.df, sep='\t')
-    # if args.uniprot != None:
-    #     df = df[df['Uniprot'].str.contains(args.uniprot)]
     
     df['Source DB'] = 'PDB'
-    df.loc[df['PDB'].str.startswith('AF_'), 'Source DB'] = 'AF'
-    df.loc[df['Source DB']=='PDB', 'PDB ID'] = df[df['Source DB']=='PDB']['PDB'].apply(lambda x:x.split('-')[0].lower())
-    df.loc[df['Source DB']=='AF', 'PDB ID'] = df[df['Source DB']=='AF']['PDB'].apply(lambda x:x.replace('AF_AF', 'AF_').replace(re.search('F\d+-deposited', x).group(0), '_'+ re.search('F\d+-deposited', x).group(0).replace('-deposited', '')) )
-    
-    df['_bioassembly'] = 1
-    
-    df.loc[df['Source DB'] == 'PDB', '_bioassembly'] = df[df['Source DB'] == 'PDB']['PDB'].apply(lambda x:int(x.split('-')[1])) # keep only the 1st bioassembly
-    df = df[df['_bioassembly'] == 1]
+    df.loc[df['Model ID'].str.startswith('AF_'), 'Source DB'] = 'AF'
     
     df['_numchain'] = df['Chain IDs'].apply(lambda x:len(set(x.split(','))))
     df = df[df['_numchain']==1]
@@ -79,33 +70,10 @@ if __name__ == "__main__":
     df['Residue numbers ordered'] = df['Residue numbers'].apply(lambda x: 
                                                                 ','.join(list(map(str, sorted([int(y) for y in x.split(',')]))))
                                                                       ) # order residues
-    df.sort_values('RMSD', inplace=True)
-    df['PDB_Residue'] = df.apply(lambda row: f'{row["PDB ID"]} {row["Chain"]} {row["Residue numbers ordered"]}', axis=1)
-    df.drop_duplicates('PDB_Residue', inplace=True)
-    df.reset_index(inplace=True, drop=True)
-    print('{} unique hits from motif search'.format(df.shape[0]))
     
-    # map RCSB residue numbers to Author residue numbers. Info can be found in mmCIF files
-    all_pdbs = [x.lower() for x in df['PDB ID'].unique() if not x.startswith('AF_')]
-    all_pdbs.sort()
-    dict_map = {}
-    for x in all_pdbs:
-        f_map = f'{args.path_cif}/{x[1:3]}/{x}.seq_id_map.tsv'
-        if os.path.isfile(f_map):
-            df_tmp = pd.read_csv(f_map, sep='\t', index_col=0)
-            dict_map[x] = { f'{row["_atom_site.label_asym_id"]},{row["_atom_site.label_seq_id"]}' : f'{row["_atom_site.auth_asym_id"]},{row["_atom_site.auth_seq_id"]}' for _, row in df_tmp.iterrows()}
-    
-    
-    maps = df.apply(lambda row:label_to_auth(row['PDB ID'], row['Chain IDs'], row['Residue numbers']), axis=1)
-    df['Auth chain'] = np.array([x[0] for x in maps])
-    df['Auth residue numbers ordered'] = np.array([x[1] for x in maps])
-
-    df = df[df['Auth chain'].notnull() & df['Auth residue numbers ordered'].notnull()]
-    print('{} unique hits successfully mapped to author residue identifiers\n'.format(df.shape[0]))
-    
-    # build Model ID string. This should be consistent throughout the pipeline
-    df['Model ID'] = df['PDB ID']
-    df.loc[df['Source DB']=='PDB', 'Model ID'] =  df.loc[df['Source DB']=='PDB', 'PDB ID'] + '_' +  df.loc[df['Source DB']=='PDB', 'Chain']
+    df.rename(columns = {"Chain": "Auth chain",
+                        "Residue numbers ordered": "Auth residue numbers ordered"},
+             inplace=True)
     
     # add gene names, uniprot; some hits will be further removed, as they share PDB entries with E3 but the chains are actually from other proteins
     df_pdb2uniprot = pd.read_csv(args.sift_table, comment='#', index_col=['PDB', 'CHAIN'])

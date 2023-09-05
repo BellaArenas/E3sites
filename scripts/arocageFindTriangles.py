@@ -25,10 +25,15 @@ if __name__ == "__main__":
     else:
         struct = f'{args.path_struct[1]}/{model[1:3]}/{model}.pdb'
         
-    confind_cmd = f'{args.path_confind[0]} --p {struct} --rLib {args.path_confind[1]} | grep contact > {model}.confind'
+    confind_cmd = f'{args.path_confind[0]} --p {struct} --rLib {args.path_confind[1]} | grep -E ^contact > {model}.confind'
     os.system(confind_cmd)
     
     conf = model + '.confind'
+    
+    if open(conf).read() == "": # there may be PDB ids without sidechain thus confind doesn't write anything
+        os.system(f'touch {model}_triangles.tsv')
+        exit()
+        
     df = pd.read_csv(conf, sep='\t', header=None)
     df = df.iloc[:, 1:]
     df.columns = ['Residue_1', 'Residue_2', 'Prob', 'AA_1', 'AA_2']

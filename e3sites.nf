@@ -185,12 +185,14 @@ process addVolptsToPdb {
     output:
         tuple path("${model}.src_volpts_masif.pdb"), path("${model}.site_reindexed.tsv")
     
-    publishDir "$launchDir/structs/$model", mode: 'copy'
+    publishDir "$launchDir/structs/$model", mode: 'copy' // I think subdirectory can be auto created
     
     script:
-    pubDir = "$launchDir/structs/$model"
-    mydir = file(pubDir)
-    if ( mydir.exists() == false ) { mydir.mkdirs() }
+    // adding the below will stop caching - I think it makes pubDir an input (changing after every run), thus not good
+        
+    // pubDir = "$launchDir/structs/$model"
+    // mydir = file(pubDir)
+    // if ( mydir.exists() == false ) { mydir.mkdirs() }
 
     """
     python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable

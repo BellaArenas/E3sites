@@ -49,7 +49,7 @@ def readAroCagePointCloud(mol, reslists): # reslist separated
     for resls in reslists:
         arr_list_sub = []
         for x in resls.split(','):
-            selstr = f'(resnum {x})'
+            selstr = f'(resnum `{x}`)'
             cageres = mol.select(f'{selstr} and protein and sidechain')
             coords = cageres.getCoords()
         # selstr = ' or '.join([f'(resnum {x})' for x in resls.split(',')])

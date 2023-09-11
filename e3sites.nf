@@ -107,6 +107,7 @@ process arocageFilterBuried {
 
 
 process arocageFilterOccupied {
+    
     input: 
         path table
         val structPDB

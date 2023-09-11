@@ -19,6 +19,7 @@ def findBlockedCavity(row):
         wrong_file = False
         for r in cage_res_nums:
             res_atoms = pdb.select(f'resnum `{r}` and sidechain and (not hydrogen)')
+            # res_atoms = pdb.select(f'resnum `{r}` and (not hydrogen)')
 
             if res_atoms == None:
                 wrong_file=True
@@ -39,10 +40,13 @@ def findBlockedCavity(row):
         for r in nearby_res_nums:
             try:
                 res_atom_groups = [pdb.select(f'resnum `{r}` and (not hydrogen)'), pdb.select(f'resnum `{r}` and sidechain and (not hydrogen)')]
+                # res_atom_groups = [pdb.select(f'resnum `{r}` and (not hydrogen)')]
             except:
                 continue
             # new: doesn't count if the nearby residue is also aromatic, or small
-            if res_atom_groups[0].getResnames()[0] in ['HIS', 'PHE', 'TYR', 'TRP', 'ALA', 'GLY']:
+            # if res_atom_groups[0].getResnames()[0] in ['HIS', 'PHE', 'TYR', 'TRP', 'ALA', 'GLY']:
+            #     continue
+            if res_atom_groups[0].getResnames()[0] in ['ALA', 'GLY', 'SER']:
                 continue
             
             for res_atoms in res_atom_groups:
@@ -50,6 +54,7 @@ def findBlockedCavity(row):
                     continue
                 res_center = calcCenter(res_atoms, weights = res_atoms.getMasses())
                 max_dist_2_cage = np.max([np.linalg.norm(res_center - x) for x in cage_res_centers])
+                # print(cage_res_nums, r, max_dist_2_cage, cage_res_mean_dist)
                 if max_dist_2_cage < cage_res_mean_dist:
                     blocking_residues.append(r)
                     break

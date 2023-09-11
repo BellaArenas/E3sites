@@ -76,15 +76,18 @@ if __name__ == "__main__":
             res_i = df_sub.loc[i, 'Auth residue numbers ordered'].split(',')
             res_j = df_sub.loc[j, 'Auth residue numbers ordered'].split(',')
             if np.intersect1d(res_i, res_j).size > 1:
+                # print(res_i, res_j)
                 edge_list.append((i, j))
     net = nx.from_edgelist(edge_list)
     conncomp = list(nx.connected_components(net))
+    # conncomp = list(nx.find_cliques(net))
     
     ## write to a new data frame
     records = []
     
     for cc in conncomp:
         df_sub = df.loc[sorted(cc), ]
+        # print(df_sub)
         auth_res = sorted(functools.reduce(set.union, [set(map(int, x.split(','))) 
                                             for x in df_sub['Auth residue numbers ordered'].tolist()]))
         # uniprot_res = sorted(functools.reduce(set.union, [set(map(int, x.split(','))) 

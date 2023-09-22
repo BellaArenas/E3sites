@@ -270,6 +270,7 @@ process makeDisplayTables {
         path domainDefTable
         path mxmdFailed
         path mxmdAttempt
+        path PDBtransferTable
     output:
         path('*.tsv')
 
@@ -277,7 +278,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_failed $mxmdFailed --md_attempt $mxmdAttempt
+    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_failed $mxmdFailed --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
     """
     
 }
@@ -353,7 +354,7 @@ workflow {
     generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath) // require local
     concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted, params.PDBtransferTable)
     
     makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

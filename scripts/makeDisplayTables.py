@@ -13,6 +13,7 @@ if __name__ == '__main__':
     parser.add_argument('--geo', required=True)
     parser.add_argument('--md_failed', required=True)
     parser.add_argument('--md_attempt', required=True)
+    parser.add_argument('--pdb_attempt', required=True)
     args = parser.parse_args()
     
     # read inputs
@@ -145,19 +146,33 @@ if __name__ == '__main__':
     uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
     uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]
     
-    df_struct.loc[ (df_struct['No. SiteMap sites']==0) & df_struct['Uniprot'].isin(uniprotIds_failed), 
+    df_pdb_attempted = pd.read_csv(args.pdb_attempt, sep='\t')
+    
+    
+    df_struct.loc[ (df_struct['No. SiteMap sites']==0) & 
+                  df_struct['Uniprot'].isin(uniprotIds_failed) & 
+                  (~df_struct['Uniprot'].isin(df_pdb_attempted['Uniprot'])),
                   'No. SiteMap sites'] = 'No data'
     df_struct.loc[ (df_struct['No. SiteMap sites']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
                  'No. SiteMap sites'] = 'No data'
-    df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
+
+    # df_struct.loc[ (df_struct['No. aromatic cages']==0) & df_struct['Uniprot'].isin(uniprotIds_failed), 
+    #               'No. aromatic cages'] = 'No data'
+    # df_struct.loc[ (df_struct['No. aromatic cages']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
+    #              'No. aromatic cages'] = 'No data'
+    # df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
+    df_struct.loc[ (~df_struct['Model'].isin(df_pdb_attempted['PDB_CHAIN'])) & (df_struct['Source DB'] == 'PDB'), 'No. SiteMap sites'] = 'No data'
+    
+    df_struct.loc[df_struct['No. SiteMap sites'] == 'No data', 'No. aromatic cages'] = 'No data'
 
     df_struct.sort_values(['No. T1 sites', 'No. T1, T2 sites', 'No. SiteMap sites'], 
                           ascending=[False, False, False], inplace=True)
     df_struct = df_struct[(df_struct['No. SiteMap sites'] != "No data") | (df_struct['Source DB'] == 'AF')]
+    uniprotIds_missing = np.unique(df_struct.loc[df_struct['No. SiteMap sites'] == "No data", 'Uniprot'])
+
     df_struct.reset_index(inplace=True, drop=True)
     df_struct.to_csv('e3site_structures.tsv', sep='\t', index=False)
     
-    uniprotIds_missing = np.unique(df_struct.loc[df_struct['No. SiteMap sites'] == "No data", 'Uniprot'])
     
     # make gene tables
     df_gene = df_uids.copy()

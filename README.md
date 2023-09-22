@@ -17,7 +17,8 @@ This pipeline must be run locally on an AWS EC2 instance (no support of AWS Batc
 ## Update the pipeline
 
 1. Make changes in the scripts under `scripts`.
-2. Run `update-docker.sh` to commit the new scripts to the Docker image.
+2. Start a container and remember the container ID: `container_id=$(docker run -it -d 811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/rstudio:nextflow-pdb bash)`
+3. Run `update-docker.sh $container_id` to commit the new scripts to the Docker image.
 
 ## Recommended rules of naming scripts and processes
 

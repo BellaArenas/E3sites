@@ -11,7 +11,7 @@ if __name__ == '__main__':
     parser.add_argument('--original', nargs=2, 
                        default=['/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif',
                                 '/home/fzheng/work/PDB/processed/pdb_single_chain'])
-    parser.add_argument('--masif_path', default="/home/fzheng/work/projects/masif/output")
+    parser.add_argument('--masif_path', default="/home/fzheng/work/projects/masif")
     args = parser.parse_args()
     
     model = args.model
@@ -37,21 +37,25 @@ if __name__ == '__main__':
         exit(0)
             
     combined = parsePDB(src_pdb)
+    combined.setOccupancies(1.0)
     chids_in_main = np.unique(combined.getChids())
     new_chid = ord('A')
     while chr(new_chid) in chids_in_main:
         new_chid += 1
-    new_chid = chr(new_chid)
+    # new_chid = chr(new_chid)
     
     for i in range(len(masif_src)):
         if not os.path.isfile(masif_src[i]): 
             continue
         coordPDB = parsePDB(masif_src[i])
-        new_chid = chr(ord(new_chid)+1)
+        natoms = len(coordPDB)
 
-        coordPDB.setChids(new_chid)
-        coordPDB.setResnums(i+1)
+        coordPDB.setChids(chr(new_chid))
+        masif_resnums = np.arange(1, natoms+1) /10000
+        masif_resnums = masif_resnums.astype(int) + 1
+        coordPDB.setResnums(masif_resnums)
         combined = combined + coordPDB
+        new_chid += 1
 
     outpdb = f'{model}.add_masif.pdb'
-    writePDB(outpdb, combined)
+    writePDB(outpdb, combined, hybrid36=True)

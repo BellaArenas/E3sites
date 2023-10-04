@@ -161,6 +161,7 @@ process concat_arocage_table {
 
 
 process addMasifToPdb {
+    // cache false
     input:
         val model
         val structAFfull

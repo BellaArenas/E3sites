@@ -101,5 +101,5 @@ if __name__ == '__main__':
         combined = combined + sites[i]
     
     outpdb = f'{model}.src_volpts_masif.pdb'
-    writePDB(outpdb, combined)
+    writePDB(outpdb, combined, hybrid36=True)
     

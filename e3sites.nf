@@ -18,10 +18,13 @@ params.mxmdFailed = "$baseDir/inputs/MXMD_failed.txt"
 // outside resource
 params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
 params.humanUniprotTable = "/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv"
+
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
 params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/pdb"
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
+
 params.masifPath = "/home/fzheng/work/projects/masif"
+
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
 params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"

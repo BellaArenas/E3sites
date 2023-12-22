@@ -5,7 +5,6 @@ nextflow.enable.dsl = 2
 // require to run locally
 
 params.E3uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
-// params.arocageTable = "$baseDir/inputs/bb_2_hits_cat.tsv"
 params.domainTable = "$baseDir/inputs/UPS_struct_annot_20230420.tsv"
 params.domainDefTable = "$baseDir/inputs/domain_types_definition.csv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
@@ -14,6 +13,7 @@ params.structDir = "$baseDir/inputs/structs/"
 params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" // catalog of PDB files profiled in this analysis
 params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
 params.mxmdFailed = "$baseDir/inputs/MXMD_failed.txt"
+params.conservation = "$baseDir/inputs/ligase_conservation.tsv"
 
 // outside resource
 params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
@@ -28,6 +28,7 @@ params.masifPath = "/home/fzheng/work/projects/masif"
 params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
 params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
 params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"
+
 
 // outside tools
 params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
@@ -110,7 +111,6 @@ process arocageFilterBuried {
 
 
 process arocageFilterOccupied {
-    
     input: 
         path table
         val structPDB
@@ -275,6 +275,7 @@ process makeDisplayTables {
         path mxmdFailed
         path mxmdAttempt
         path PDBtransferTable
+        
     output:
         path('*.tsv')
 
@@ -287,6 +288,24 @@ process makeDisplayTables {
     
 }
 
+
+process conservationPerStructure {
+    
+    input:
+        path tsvFiles
+        val siftTable
+        val conservationFile
+    
+    output:
+        path "e3site_conservation.tsv"
+    
+    publishDir "$launchDir", mode: 'copy'
+    
+    """
+    python3 /home/fzheng/bin/e3sites/conservationPerStructure.py --df e3site_structures.tsv --conservation $conservationFile --sift $siftTable
+    """
+
+}
 
 process makePymolSession {
     
@@ -359,6 +378,6 @@ workflow {
     concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted, params.PDBtransferTable)
-    
+    conservationPerStructure(makeDisplayTables.out, params.siftTable, params.conservation)
     makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

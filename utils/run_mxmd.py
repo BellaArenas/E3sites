@@ -52,7 +52,7 @@ for f in args.input:
         os.chdir(odir)
         # break
     else:
-        os.chdir(dir)
+        os.chdir(odir)
         # print("restart from checkpoint...") # NOT WORKING
         # cmd = [
         #     MXMD,

@@ -21,6 +21,7 @@ if __name__ == '__main__':
     # remove short peptides and redundant chains
     df_struct_avail = df_struct_avail[ (df_struct_avail['Bioassembly ID'] == 1) | (df_struct_avail['Identical bioassembly for this PDB'] == False) ]
     df_struct_avail = df_struct_avail[ df_struct_avail['Gene full length'] * df_struct_avail['% Gene covered'] >= 30 ]
+    df_struct_avail = df_struct_avail[ df_struct_avail['Experiment'] != "NMR" ]
     
     df = df_struct_avail[df_struct_avail['Uniprot'] == args.uid]
     

@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 
 params.uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
-params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
+params.sitemapTable = "${launchDir}/sitemap_hotspots.tsv"
 
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
@@ -25,9 +25,6 @@ process prepareTMalign {
     publishDir "$launchDir/TMalign/$uniprotID", mode: 'copy'
     
     script:
-    pubDir = "$launchDir/TMalign/$uniprotID"
-    mydir = file(pubDir)
-    if ( mydir.exists() == false ) { mydir.mkdirs() }
     """
     python3 /home/fzheng/bin/e3sites/prepareTMalign.py --uid $uniprotID --savail $structAvailTable --af_path $AFpath --pdb_path $PDBpath
     """
@@ -35,7 +32,6 @@ process prepareTMalign {
 
 
 process transferPointsAf2Pdb {
-    cache false
     input: 
         val PDBpath
         path sitemapTable

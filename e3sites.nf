@@ -12,7 +12,6 @@ params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
 params.structDir = "$baseDir/inputs/structs/"
 params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" // catalog of PDB files profiled in this analysis
 params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
-params.mxmdFailed = "$baseDir/inputs/MXMD_failed.txt"
 params.conservation = "$baseDir/inputs/ligase_conservation.tsv"
 
 // outside resource
@@ -272,7 +271,6 @@ process makeDisplayTables {
         path processedArocageTable
         path domainTable
         path domainDefTable
-        path mxmdFailed
         path mxmdAttempt
         path PDBtransferTable
         
@@ -283,7 +281,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_failed $mxmdFailed --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
+    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
     """
     
 }
@@ -377,7 +375,7 @@ workflow {
     generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath) // require local
     concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdFailed, params.mxmdAttempted, params.PDBtransferTable)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdAttempted, params.PDBtransferTable)
     conservationPerStructure(makeDisplayTables.out, params.siftTable, params.conservation)
     makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

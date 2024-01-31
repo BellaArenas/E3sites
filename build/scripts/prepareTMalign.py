@@ -1,8 +1,7 @@
 import os, sys, argparse, glob
 import pandas as pd
 
-TMalign = '/home/fzheng/work/tools/zhang-Umich/TMalign'
-# TMalign = '/home/fzheng/bin/TMalign'
+TMalign = '/home/fzheng/bin/TMalign'
 
 
 if __name__ == '__main__':

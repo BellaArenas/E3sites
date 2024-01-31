@@ -7,6 +7,7 @@ import glob
 
 
 df = pd.read_csv(sys.argv[1], sep='\t') # the "transferred file"
+f_out = sys.argv[2]
 
 records = []
 lastPDB = ""
@@ -45,4 +46,4 @@ df_out = pd.DataFrame.from_records(
 # merge with the transferred file; remove rows without sitemap descriptors
 
 
-df_out.to_csv('sitemap_hotspots_pdb.tsv', sep='\t', index=False)
+df_out.to_csv(f_out, sep='\t', index=False)

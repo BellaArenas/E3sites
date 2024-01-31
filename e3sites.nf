@@ -31,10 +31,6 @@ params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_clean
 
 // outside tools
 params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
-params.confind = "/home/fzheng/work/tools/confind"
-params.rotLib = "/home/fzheng/work/tools/rotlibs" // used by confind
-
-
 
 process arocageFindTriangles {
     input:

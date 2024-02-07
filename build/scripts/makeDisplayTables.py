@@ -182,10 +182,9 @@ if __name__ == '__main__':
     df_struct['No. aromatic cages'] = df_struct['Model'].apply(lambda x: np.sum(df_aro['Model ID']==x) )
     df_struct['No. SiteMap sites'] = df_struct['Model'].apply(lambda x: np.sum(df_sm['Model ID']==x) )
     df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: 
-                                                         np.sum(df_aro_tier[df_aro_tier['Tier'] == 1]['Model ID']==x)
-                                                        + np.sum(df_sm_tier[df_sm_tier['Tier'] == 1]['Model ID']==x)) #TODO
+                                                         np.sum(df_sm_tier[df_sm_tier['Tier'] == 1]['Model ID']==x)) #TODO
     df_struct['No. T1, T2 sites'] = df_struct['Model'].apply(lambda x: 
-                                                             np.sum(df_geo2['Model ID']==x) )
+                                                             np.sum(df_sm_tier[df_sm_tier['Tier'].notnull()]['Model ID']==x) )
     
     # uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
     uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]

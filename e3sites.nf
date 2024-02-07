@@ -157,7 +157,7 @@ process concat_arocage_table {
 
 
 process addMasifToPdb {
-    // cache false
+    
     input:
         val model
         val structAFfull
@@ -199,7 +199,7 @@ process addVolptsToPdb {
 
 
 process generateGeometricFeatures {
-        
+    
     input:
         path structFile // add_masif_volpts.pdb
         path processedArocageTable
@@ -256,7 +256,7 @@ process concat_geo_features {
 
 
 process makeDisplayTables {
-    cache false
+//    cache false
     input:
         path sitemapTable
         path geometricTable

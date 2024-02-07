@@ -8,7 +8,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', required=True)
     # parser.add_argument('--conf', required=True, help='a file output by confind (only keep the "contact" rows)')
-    parser.add_argument('--path_confind', nargs=2, default = ['/home/fzheng/work/tools/confind', '/home/fzheng/work/tools/rotlibs'])
+    parser.add_argument('--path_confind', nargs=2, default = ['/home/fzheng/bin/confind', '/home/fzheng/bin/rotlibs'])
     parser.add_argument('--path_struct', nargs=2, default = ['/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif', '/home/fzheng/work/PDB/processed/pdb_single_chain'])
     parser.add_argument('--min_prob', type=float, default=0, help='the minimum confind probability to draw an edge')
     parser.add_argument('--max_prob', type=float, default=1, help='the maximum confind probability to draw an edge')

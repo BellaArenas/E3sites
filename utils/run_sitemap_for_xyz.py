@@ -13,15 +13,11 @@ df = pd.read_csv(inputcsv, sep="\t")
 for c in ["X", "Y", "Z"]:
   df[c] = df[c].astype(str)
 
-lastPDB = ""
 for _, row in df.iterrows():
-  if row["PDB_CHAIN"] != lastPDB:
-    idx = 1
-  else:
-    idx += 1
   
-  job = row["PDB_CHAIN"] + "." + str(idx)
-  lastPDB = row["PDB_CHAIN"]
+  job = row["PDB_CHAIN"] + "." + row["AF_hotspot_id"]
+  if os.path.exists(job + ".log"):
+    continue
   cmd = [
     "$SCHRODINGER/sitemap", 
     "-j", job, 
@@ -29,8 +25,8 @@ for _, row in df.iterrows():
     "-xcent", row["X"], "-ycent", row["Y"], "-zcent", row["Z"],
     "-sitebox","6","-maxsites","1",
     "-reportsize","10",
-    "-keepvolpts","yes","-cleanup","yes","-writestructs","no","-writevis","no","-writegrids","no"
+    "-keepvolpts","yes","-cleanup","yes","-writestructs","no","-writevis","no","-writegrids","no",
+    "-HOST cpu-4core-ondemand"
     ]
   cmd = " ".join(cmd)
   os.system(cmd)
-  sleep(1)

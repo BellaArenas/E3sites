@@ -37,15 +37,13 @@ process arocageFindTriangles {
         val model
         val structAFfull
         val structPDB
-        val confindPath
-        val rotLib
         
     output:
         path "${model}_triangles.tsv"
             
     script:
     """
-    python3 /home/fzheng/bin/e3sites/arocageFindTriangles.py --model $model --path_struct $structAFfull $structPDB --path_confind $confindPath $rotLib
+    python3 /home/fzheng/scripts/arocageFindTriangles.py --model $model --path_struct $structAFfull $structPDB
     """
 }
 
@@ -81,7 +79,7 @@ process arocageMapResidue {
     
     script:
     """
-    python3 /home/fzheng/bin/e3sites/arocageMapResidue.py --df $rawArocageTable --sift_table $siftTable --uniprot_table $humanUniprotTable
+    python3 /home/fzheng/scripts/arocageMapResidue.py --df $rawArocageTable --sift_table $siftTable --uniprot_table $humanUniprotTable
     """
 }
 
@@ -99,7 +97,7 @@ process arocageFilterBuried {
     
     script:
     """
-    python3 /home/fzheng/bin/e3sites/arocageFilterBuried.py --df $table --dssp $dsspPDB $dsspAFfull $dsspAFdom --uniprot $uniprot
+    python3 /home/fzheng/scripts/arocageFilterBuried.py --df $table --dssp $dsspPDB $dsspAFfull $dsspAFdom --uniprot $uniprot
     mv arocageProcessed_fb.tsv ${uniprot}.arocageProcessed_fb.tsv
     """
 }
@@ -117,7 +115,7 @@ process arocageFilterOccupied {
     script:
     uniprot = table.simpleName
     """
-    python3 /home/fzheng/bin/e3sites/arocageFilterOccupied.py --df $table --path_struct $structPDB $structAFfull $structAFdom
+    python3 /home/fzheng/scripts/arocageFilterOccupied.py --df $table --path_struct $structPDB $structAFfull $structAFdom
     mv arocageProcessed_fo.tsv ${uniprot}.arocageProcessed_fo.tsv
     """
 }
@@ -134,7 +132,7 @@ process arocageConcatOverlapping {
     script:
     uniprot = table.simpleName
     """
-    python3 /home/fzheng/bin/e3sites/arocageConcatOverlapping.py --df $table --sift_table $siftTable
+    python3 /home/fzheng/scripts/arocageConcatOverlapping.py --df $table --sift_table $siftTable
     [[ -f arocageProcessedFinal.tsv ]] && mv arocageProcessedFinal.tsv ${uniprot}.arocageProcessedFinal.tsv || exit 0
     """
 }
@@ -170,7 +168,7 @@ process addMasifToPdb {
      
     script:
     """
-    python3 /home/fzheng/bin/e3sites/addMasifToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath
+    python3 /home/fzheng/scripts/addMasifToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath
     """
 }
 
@@ -195,7 +193,7 @@ process addVolptsToPdb {
     // if ( mydir.exists() == false ) { mydir.mkdirs() }
 
     """
-    python3 /home/fzheng/bin/e3sites/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
+    python3 /home/fzheng/scripts/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
     """
 }
 
@@ -214,7 +212,7 @@ process generateGeometricFeatures {
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/bin/e3sites/generateGeometricFeatures.py --model $model --annot $domainTable --arocage $processedArocageTable --masif_path $masifPath
+    python3 /home/fzheng/scripts/generateGeometricFeatures.py --model $model --annot $domainTable --arocage $processedArocageTable --masif_path $masifPath
     """
     
 }
@@ -258,7 +256,7 @@ process concat_geo_features {
 
 
 process makeDisplayTables {
-    
+    cache false
     input:
         path sitemapTable
         path geometricTable
@@ -277,7 +275,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/bin/e3sites/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
+    python3 /home/fzheng/scripts/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
     """
     
 }
@@ -287,8 +285,8 @@ process conservationPerStructure {
     
     input:
         path tsvFiles
-        val siftTable
-        val conservationFile
+        path siftTable
+        path conservationFile
     
     output:
         path "e3site_conservation.tsv"
@@ -296,7 +294,7 @@ process conservationPerStructure {
     publishDir "$launchDir", mode: 'copy'
     
     """
-    python3 /home/fzheng/bin/e3sites/conservationPerStructure.py --df e3site_structures.tsv --conservation $conservationFile --sift $siftTable
+    python3 /home/fzheng/scripts/conservationPerStructure.py --df e3site_structures.tsv --conservation $conservationFile --sift $siftTable
     """
 
 }
@@ -317,8 +315,8 @@ process makePymolSession {
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/bin/e3sites/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
-    ${pymolPath} -cq /home/fzheng/bin/e3sites/makePymolSession_2.py -- params.json
+    python3 /home/fzheng/scripts/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
+    ${pymolPath} -cq /home/fzheng/scripts/makePymolSession_2.py -- params.json
     """
     
 }
@@ -338,11 +336,11 @@ workflow {
     addMasifToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath) // also need a list of PDB
     
     masifStruct = addMasifToPdb.out.toSortedList().flatten() 
-    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*.pdb" )
+    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*/*.pdb" )
     
     allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
      
-    addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable) //can't be cached, don't know why
+    addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable)
     
     addVolptsToPdb.out.toSortedList().flatten().branch {
         struct: it.toString() =~ 'src_volpts_masif'
@@ -356,7 +354,7 @@ workflow {
     
     // aromatic cage
     
-    arocageFindTriangles(modelIDs, params.AFpath, params.PDBpath, params.confind, params.rotLib)
+    arocageFindTriangles(modelIDs, params.AFpath, params.PDBpath)
     concat_aro_triangles(arocageFindTriangles.out.toSortedList())
     
     arocageMapResidue( concat_aro_triangles.out, params.siftTable, params.humanUniprotTable )

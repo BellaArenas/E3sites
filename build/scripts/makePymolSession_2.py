@@ -29,7 +29,7 @@ if 'arocage' in params:
         selection = params['arocage'][i].replace(',', '+')
         cmd.select(name, f'prot and (i. {selection})')
         cmd.color("yellow", f'{name} and (elem C)')
-        cmd.show("spheres", name)
+        cmd.show("sticks", name)
 
     
 if 'sitemap' in params:

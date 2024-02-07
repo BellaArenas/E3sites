@@ -2,6 +2,20 @@ import os, argparse, glob
 import numpy as np
 import pandas as pd
 
+def summaryKnownLigand(ligand_text, pdb_chains_order, top=3):
+    if ligand_text == "":
+        return None
+    pdb_chains = [x.split(":")[0] for x in ligand_text.split("|")]
+    for x in pdb_chains:
+        if not x in pdb_chains_order:
+            pdb_chains_order.append(x)
+    pdb_chains = sorted(pdb_chains, key=lambda x: pdb_chains_order.index(x))
+    pdb_chains = list(set([x.split("_")[0] for x in pdb_chains]))
+    pdb_chains_top = pdb_chains[:top]
+    n = len(pdb_chains)
+    
+    return f"{n} chains from {','.join(pdb_chains_top)} ..."
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--uniprot', required=True)
@@ -11,7 +25,6 @@ if __name__ == '__main__':
     parser.add_argument('--dom', required=True)
     parser.add_argument('--domdef', required=True)
     parser.add_argument('--geo', required=True)
-    #parser.add_argument('--md_failed', required=True)
     parser.add_argument('--md_attempt', required=True)
     parser.add_argument('--pdb_attempt', required=True)
     args = parser.parse_args()
@@ -92,6 +105,31 @@ if __name__ == '__main__':
     df_sm_tier['Tier'] = None
     df_sm_tier.loc[df_sm_tier['Site ID'].isin(site_sm_t1), 'Tier'] = 1
     df_sm_tier.loc[df_sm_tier['Site ID'].isin(site_sm_t2), 'Tier'] = 2
+    
+    # also check if hotspot is connected to a bona fide binding site
+    df_pdb_attempted = pd.read_csv(args.pdb_attempt, sep='\t')
+    df_pdb_attempted["site_group"] = df_pdb_attempted["Uniprot"] + ";" + df_pdb_attempted["AF_hotspot_id"]
+    df_sm_tier["Known ligand"] = ""
+    
+    # auxiliary: order PDB chains by number of sites
+    pdb_chains_order = df_sm_tier[df_sm_tier["Source DB"]=="PDB"]["Model ID"].value_counts().index.tolist()
+    
+    for gr in df_pdb_attempted["site_group"].unique():
+        df_tmp = df_pdb_attempted[df_pdb_attempted["site_group"]==gr]
+        df_tmp = df_tmp[df_tmp["liganded"].notnull()]
+        if not df_tmp.shape[0]:
+            continue
+        else:
+            gr_uniprot, gr_hotspot_id = gr.split(";")
+            all_ligs = df_tmp.apply(lambda row: row["PDB_CHAIN"] + ": " + row["liganded"], axis=1)
+            df_sm_tier.loc[(df_sm_tier["Uniprot"]==gr_uniprot) & (df_sm_tier["Hotspot"]==gr_hotspot_id), "Known ligand"] = "|".join(all_ligs)
+    
+    # write a ligand summary
+    df_sm_tier["Liganded (related structures)"] = df_sm_tier.apply(lambda row: summaryKnownLigand(row["Known ligand"], pdb_chains_order), axis=1)
+    df_sm_tier["Liganded (this structure)"] = df_sm_tier.apply(lambda row: (row["Model ID"] +':') in row["Known ligand"], axis=1) # this couldn't be true for all AF models
+    
+    # sort this
+    df_sm_tier.sort_values(["Uniprot", "Model ID", "Hotspot"], inplace=True)
     df_sm_tier.to_csv('compchem_hotspots_indexed_Tier.tsv', sep='\t', index=False)
     
     
@@ -112,8 +150,14 @@ if __name__ == '__main__':
     
     df_feature = pd.concat([df_sm_tier, df_aro_tier, df_dom])
     
-    feature_cols = ['Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 'Domain name', 'InterPro acc', 'Hotspot Index', 'SiteScore', 'Dscore', 'volume', 'size']
+    feature_cols = [
+      'Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 
+      'Domain name', 'InterPro acc', 
+      'Known ligand', 'Hotspot Index', 'Hotspot', "Liganded (related structures)", "Liganded (this structure)",
+      'SiteScore', 'Dscore', 'volume', 'size']
     df_feature = df_feature[feature_cols]
+    
+    
     df_feature.to_csv('e3site_features.tsv', sep='\t', index=False)
     
     # make structure tables
@@ -146,7 +190,6 @@ if __name__ == '__main__':
     # uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
     uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]
     
-    df_pdb_attempted = pd.read_csv(args.pdb_attempt, sep='\t')
     
     
     # df_struct.loc[ (df_struct['No. SiteMap sites']==0) & 

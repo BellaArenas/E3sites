@@ -1,4 +1,3 @@
-# use $SCHRODINGER/run {script}.py
 
 import os, sys
 import numpy as np
@@ -10,19 +9,14 @@ df = pd.read_csv(sys.argv[1], sep='\t') # the "transferred file"
 f_out = sys.argv[2]
 
 records = []
-lastPDB = ""
 for _, row in df.iterrows():
-  if row["PDB_CHAIN"] != lastPDB:
-    idx = 1
-  else:
-    idx += 1
+
   
-  f_volpts = f"volpts/{row['PDB_CHAIN']}.{idx}_site_1_volpts.pdb"
-  lastPDB = row["PDB_CHAIN"]
+  f_volpts = f"volpts/{row['PDB_CHAIN']}.{row['AF_hotspot_id']}_site_1_volpts.pdb"
   if not os.path.exists(f_volpts):
     continue
   
-  f_log = f"volpts/{row['PDB_CHAIN']}.{idx}.log"
+  f_log = f"volpts/{row['PDB_CHAIN']}.{row['AF_hotspot_id']}.log"
   
   with open(f_log) as fh:
     listen = False
@@ -30,7 +24,7 @@ for _, row in df.iterrows():
       if listen:
         nums = l.strip().split()
         # print(nums)
-        records.append([row['PDB_CHAIN'], row["Uniprot"], "PDB", idx, row["X"], row["Y"], row["Z"]] + nums)
+        records.append([row['PDB_CHAIN'], row["Uniprot"], "PDB", row["AF_hotspot_id"], row["X"], row["Y"], row["Z"]] + nums)
         listen=False
         break
       if l.startswith('SiteScore'):

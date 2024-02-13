@@ -23,152 +23,25 @@ params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_clean
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
 
 params.masifPath = "/home/fzheng/work/projects/masif"
-
-params.dsspPDB = "/home/fzheng/work/PDB/processed/pdb_single_chain_derived"
-params.dsspAFfull = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/dssp"
-params.dsspAFdom = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/dssp"
+params.pestoAFPath = ""
+params.pestoPDBPath = ""
 
 
-// outside tools
-params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
-
-process arocageFindTriangles {
-    input:
-        val model
-        val structAFfull
-        val structPDB
-        
-    output:
-        path "${model}_triangles.tsv"
-            
-    script:
-    """
-    python3 /home/fzheng/scripts/arocageFindTriangles.py --model $model --path_struct $structAFfull $structPDB
-    """
-}
-
-
-process concat_aro_triangles {
-    input:
-        path allTables
-    output:
-        path "arocageTriangles.tsv"
-    
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
-    
-    script:
-    """
-    lsTables=($allTables)
-    header=`head -n 1 \$lsTables`
-    sed -i '1d' $allTables
-    cat $allTables | sort -t\$'\t' -k1,3 > tmp.tsv
-    echo -e \"\$header\" | cat - tmp.tsv > arocageTriangles.tsv
-    """
-}
-
-
-process arocageMapResidue {
-    input: 
-        path rawArocageTable
-        val siftTable
-        val humanUniprotTable
-    output:
-        path "arocageProcessed_map.tsv"
-    
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
-    
-    script:
-    """
-    python3 /home/fzheng/scripts/arocageMapResidue.py --df $rawArocageTable --sift_table $siftTable --uniprot_table $humanUniprotTable
-    """
-}
-
-
-process arocageFilterBuried {
-    input: 
-        tuple path(table), val(uniprot)
-        val dsspPDB
-        val dsspAFfull
-        val dsspAFdom
-    output:
-        path "${uniprot}.arocageProcessed_fb.tsv"
-    
-    // publishDir "$launchDir/arocage_processing", mode: 'copy'
-    
-    script:
-    """
-    python3 /home/fzheng/scripts/arocageFilterBuried.py --df $table --dssp $dsspPDB $dsspAFfull $dsspAFdom --uniprot $uniprot
-    mv arocageProcessed_fb.tsv ${uniprot}.arocageProcessed_fb.tsv
-    """
-}
-
-
-process arocageFilterOccupied {
-    input: 
-        path table
-        val structPDB
-        val structAFfull
-        val structAFdom
-    output:
-        path "${uniprot}.arocageProcessed_fo.tsv"
-    // publishDir "$launchDir/arocage_processing", mode: 'copy'
-    script:
-    uniprot = table.simpleName
-    """
-    python3 /home/fzheng/scripts/arocageFilterOccupied.py --df $table --path_struct $structPDB $structAFfull $structAFdom
-    mv arocageProcessed_fo.tsv ${uniprot}.arocageProcessed_fo.tsv
-    """
-}
-
-
-process arocageConcatOverlapping {
-    input: 
-        path table
-        val siftTable
-    output:
-        path "${uniprot}.arocageProcessedFinal.tsv", optional: true
-    // publishDir "$launchDir/arocage_processing", mode: 'copy'
-    
-    script:
-    uniprot = table.simpleName
-    """
-    python3 /home/fzheng/scripts/arocageConcatOverlapping.py --df $table --sift_table $siftTable
-    [[ -f arocageProcessedFinal.tsv ]] && mv arocageProcessedFinal.tsv ${uniprot}.arocageProcessedFinal.tsv || exit 0
-    """
-}
-
-
-process concat_arocage_table {
-    input:
-        path allTables
-    output:
-        path "arocageProcessedFinal.tsv"
-    
-    publishDir "$launchDir/arocage_processing", mode: 'copy'
-    script:
-    """
-    lsTables=($allTables)
-    header=`head -n 1 \$lsTables`
-    sed -i '1d' $allTables
-    cat $allTables | sort -k 1 > tmp.tsv
-    echo -e \"\$header\" | cat - tmp.tsv > arocageProcessedFinal.tsv
-    """
-}
-
-
-process addMasifToPdb {
+process addPotentialToPdb {
     
     input:
         val model
         val structAFfull
         val structPDB
         val masifPath
+        val pestoAFPath
+        val pestoPDBPath
     output:
         path("${model}.add_masif.pdb")
      
     script:
     """
-    python3 /home/fzheng/scripts/addMasifToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath
+    python3 /home/fzheng/scripts/addPotentialToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath --pesto_path $pestoAFPath $pestoPDBPath
     """
 }
 
@@ -202,7 +75,6 @@ process generateGeometricFeatures {
     
     input:
         path structFile // add_masif_volpts.pdb
-        path processedArocageTable
         path domainTable
         val masifPath
     
@@ -212,7 +84,7 @@ process generateGeometricFeatures {
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/scripts/generateGeometricFeatures.py --model $model --annot $domainTable --arocage $processedArocageTable --masif_path $masifPath
+    python3 /home/fzheng/scripts/generateGeometricFeatures.py --model $model --annot $domainTable --masif_path $masifPath
     """
     
 }
@@ -262,7 +134,6 @@ process makeDisplayTables {
         path geometricTable
         path E3uniprotTable
         path structAvailTable
-        path processedArocageTable
         path domainTable
         path domainDefTable
         path mxmdAttempt
@@ -275,7 +146,7 @@ process makeDisplayTables {
     script:
     
     """
-    python3 /home/fzheng/scripts/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --aro $processedArocageTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
+    python3 /home/fzheng/scripts/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
     """
     
 }
@@ -299,27 +170,6 @@ process conservationPerStructure {
 
 }
 
-process makePymolSession {
-    
-    input:
-        path structFile
-        path tsvFiles
-        val pymolPath
-        
-    output:
-        path "${model}.pse"
-        
-        
-    publishDir "$launchDir/structs/$model", mode: 'copy'
-    
-    script:
-    model = structFile.simpleName
-    """
-    python3 /home/fzheng/scripts/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
-    ${pymolPath} -cq /home/fzheng/scripts/makePymolSession_2.py -- params.json
-    """
-    
-}
 
 workflow {
     
@@ -333,9 +183,9 @@ workflow {
     pdbIDs = Channel.fromPath(params.PDBtransferTable).splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
     modelIDs = afIDs.concat(pdbIDs)
     
-    addMasifToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath) // also need a list of PDB
+    addPotentialToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath, params.pestoAFPath, params.pestoPDBPath) // also need a list of PDB
     
-    masifStruct = addMasifToPdb.out.toSortedList().flatten() 
+    masifStruct = addPotentialToPdb.out.toSortedList().flatten() 
     volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*/*.pdb" )
     
     allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
@@ -352,24 +202,11 @@ workflow {
     concat_sitemap_table(processedSitemap.table.toSortedList())
     
     
-    // aromatic cage
-    
-    arocageFindTriangles(modelIDs, params.AFpath, params.PDBpath)
-    concat_aro_triangles(arocageFindTriangles.out.toSortedList())
-    
-    arocageMapResidue( concat_aro_triangles.out, params.siftTable, params.humanUniprotTable )
-    uniprotIDs =  arocageMapResidue.out.splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }.unique()
-    arocageFilterBuried( arocageMapResidue.out.combine(uniprotIDs), params.dsspPDB, params.dsspAFfull, params.dsspAFdom ) 
-    arocageFilterOccupied( arocageFilterBuried.out, params.PDBpath, params.AFpath, params.AFdompath )
-    arocageConcatOverlapping( arocageFilterOccupied.out, params.siftTable )
-    processedArocageTable = concat_arocage_table(arocageConcatOverlapping.out.collect())
-    
     // put everything together
     
-    generateGeometricFeatures(processedSitemap.struct, processedArocageTable, params.domainTable, params.masifPath) // require local
+    generateGeometricFeatures(processedSitemap.struct, params.domainTable, params.masifPath) // require local
     concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, processedArocageTable, params.domainTable, params.domainDefTable, params.mxmdAttempted, params.PDBtransferTable)
+    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, params.domainTable, params.domainDefTable, params.mxmdAttempted, params.PDBtransferTable)
     conservationPerStructure(makeDisplayTables.out, params.siftTable, params.conservation)
-    makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

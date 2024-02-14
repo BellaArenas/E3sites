@@ -8,14 +8,20 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', required=True) # a model ID
-    parser.add_argument('--original', nargs=2, 
-                       default=['/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif',
-                                '/home/fzheng/work/PDB/processed/pdb_single_chain'])
+    parser.add_argument('--original', nargs=2, default=[
+                         '/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif',
+                         '/home/fzheng/work/PDB/processed/pdb_single_chain'
+                         ])
     parser.add_argument('--masif_path', default="/home/fzheng/work/projects/masif")
+    parser.add_argument('--pesto_path', nargs=2, default=[
+                        '/home/fzheng/work/projects/pesto/human_alphafold', 
+                        '/home/fzheng/work/projects/aromatic_cage/transferPoints/pesto'
+                        ])
     args = parser.parse_args()
     
     model = args.model
     Path_masif = args.masif_path + '/output'
+    Path_pesto = args.pesto_path
     
     src_db = 'PDB'
     if model.startswith('AF'):
@@ -26,18 +32,36 @@ if __name__ == '__main__':
     
     if src_db == 'AF':
         uniprot = model.split('_')[1]
-        masif_src = glob.glob(f'{Path_masif}/{uniprot}-domain*_A/pointcloud.pdb')
-        masif_src.sort()
+        masif_src = sorted(glob.glob(f'{Path_masif}/{uniprot}-domain*_A/pointcloud.pdb'))
+        pesto_src = f'{Path_pesto[0]}/{uniprot}/AF-{uniprot}-V3_pesto.pdb'
+        if os.path.isfile(pesto_src):
+            src_pdb = pesto_src
     else:
         pdb, chain = model.split('_')
         masif_src = [f'{Path_masif}/{pdb}{chain}_{chain}/pointcloud.pdb']
+        pesto_ppi_src = f'{Path_pesto[1]}/{pdb}_{chain}_i0.pdb'
+        pesto_lig_src = f'{Path_pesto[1]}/{pdb}_{chain}_i3.pdb'
     
-    if len(masif_src) == 0:
-        os.system(f'cp {src_pdb} {model}.add_masif.pdb') # still create a structure for downstream, but won't have MASIF cloud
-        exit(0)
+    # if len(masif_src) == 0:
+    #     os.system(f'cp {src_pdb} {model}.add_masif.pdb') # still create a structure for downstream, but won't have MASIF cloud
+    #     exit(0)
             
     combined = parsePDB(src_pdb)
-    combined.setOccupancies(1.0)
+    
+    # add pesto potential in b-factor and occupancies (only for PDB; AF already done)
+    
+    if src_db == 'PDB':
+        
+        if os.path.isfile(pesto_ppi_src):
+            pesto = parsePDB(pesto_ppi_src)
+            combined.setOccupancies(pesto.getOccupancies())
+            
+        if os.path.isfile(pesto_lig_src):
+            pesto = parsePDB(pesto_lig_src)
+            combined.setBetas(pesto.getBetas())
+            
+        
+    # add MASIF point clouds
     chids_in_main = np.unique(combined.getChids())
     new_chid = ord('A')
     while chr(new_chid) in chids_in_main:

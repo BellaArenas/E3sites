@@ -20,7 +20,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--uniprot', required=True)
     parser.add_argument('--savail', required=True)
-    parser.add_argument('--aro', required=True)
     parser.add_argument('--sm', required=True)
     parser.add_argument('--dom', required=True)
     parser.add_argument('--domdef', required=True)
@@ -39,22 +38,6 @@ if __name__ == '__main__':
     df_savail = df_savail[df_savail['Experiment'].isin(['diffraction', 'EM']) & (df_savail['Bioassembly ID'] ==1)]
     high_resolu = df_savail[df_savail['Resolution'] < 3]['PDB_CHAIN']
     
-    df_aro = pd.read_csv(args.aro, sep='\t')
-    df_aro.loc[df_aro['Source DB']=='PDB', 'Model ID'] = df_aro[df_aro['Source DB']=='PDB']['Model ID'].apply(lambda x:x.split('_')[0].lower() +'_'+ x.split('_')[1])
-    
-    
-    cur, count = '', 0
-    aro_indices = []
-    for i, row in df_aro.iterrows():
-        if row['Model ID'] != cur:
-            count = 1
-            cur = row['Model ID']
-        else:
-            count += 1
-        aro_indices.append(count)
-        
-    df_aro['Hotspot Index'] = np.array(aro_indices)
-    
     df_sm = pd.read_csv(args.sm, sep='\t')
     df_dom = pd.read_csv(args.dom, sep='\t')
     df_domdef = pd.read_csv(args.domdef, sep='\t')
@@ -68,34 +51,19 @@ if __name__ == '__main__':
     df_geo.loc[df_geo['InterPro_Accession'].isin(bad_dom), 'Domain_flag'] = 'Bad'
     df_geo.loc[df_geo['InterPro_Accession'].isin(good_dom), 'Domain_flag'] = 'Good'
     
-    df_geo1 = df_geo[(df_geo['MinMedianDist_Arocage'] < 5.5) & 
-                     (df_geo['MinDist_Arocage_perRes_first3_variance'] < 0.2) &
-                       (df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
+                       
+    df_geo1 = df_geo[df_geo['Has_aromatic_cage'] &
+                       (df_geo['MinMedianDist_Masif_0.6up'] < 5.5) &
                        (df_geo['Domain_flag'] != 'Bad')]
     df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
                        (df_geo['Domain_flag'] != 'Bad')]
-    df_geo_1_1 = df_geo[(df_geo['MinDist_Arocage'] < 3.0) &
-                        (df_geo['MinDist_Arocage_perRes_first3_variance'] < 0.2) & 
-                       (df_geo['Domain_flag'] != 'Bad')]
+                       
     
     # assign aro, sitemap tables with tier
-
-    site_aro_t2 =  np.array(df_geo2[df_geo2['SiteType']=='AroCage']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='AroCage']['FeatureIndex'].astype(str))
     
-    site_aro_near_sitemap = df_geo_1_1[df_geo_1_1['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo_1_1[df_geo_1_1['SiteType']=='SiteMap']['MinDist_Arocage_index'].astype(int).astype(str)
+    site_sm_t1 =  np.array(df_geo1['Model ID'] + '_' + df_geo1['FeatureIndex'].astype(str))
+    site_sm_t2 =  np.array(df_geo2['Model ID'] + '_' + df_geo2['FeatureIndex'].astype(str))
     
-    site_aro_t1 = np.intersect1d(site_aro_t2, site_aro_near_sitemap)
-    
-    df_aro_tier = df_aro.copy()
-    df_aro_tier['Site ID'] = np.array(df_aro_tier['Model ID'] + '_' + df_aro_tier['Hotspot Index'].astype(str))
-    df_aro_tier['Tier'] = None
-    df_aro_tier.loc[df_aro_tier['Site ID'].isin(site_aro_t1), 'Tier'] = 1
-    
-    df_aro_tier.to_csv('arocage_indexed_Tier.tsv', sep='\t', index=False)
-    
-    
-    site_sm_t1 =  np.array(df_geo1[df_geo1['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo1[df_geo1['SiteType']=='SiteMap']['FeatureIndex'].astype(str))
-    site_sm_t2 =  np.array(df_geo2[df_geo2['SiteType']=='SiteMap']['Model ID'] + '_' + df_geo2[df_geo2['SiteType']=='SiteMap']['FeatureIndex'].astype(str))
     # print(len(site_sm_t2))
     site_sm_t2 = np.setdiff1d(site_sm_t2, site_sm_t1)
     # print(len(site_sm_t2))
@@ -128,19 +96,19 @@ if __name__ == '__main__':
     df_sm_tier["Liganded (related structures)"] = df_sm_tier.apply(lambda row: summaryKnownLigand(row["Known ligand"], pdb_chains_order), axis=1)
     df_sm_tier["Liganded (this structure)"] = df_sm_tier.apply(lambda row: (row["Model ID"] +':') in row["Known ligand"], axis=1) # this couldn't be true for all AF models
     
+    # write aromatic cage, pesto score
+    for c in ["Has_aromatic_cage", "Aromatic_cage_residues", "Pesto PPI score"]:
+        df_sm_tier[c] = df_sm_tier.apply(lambda row: df_geo.loc[(df_geo["Model ID"] == row["Model ID"]) & (df_geo["FeatureIndex"] == row["Hotspot Index"]), c].tolist()[0], axis=1)
+    
     # sort this
     df_sm_tier.sort_values(["Uniprot", "Model ID", "Hotspot"], inplace=True)
     df_sm_tier.to_csv('compchem_hotspots_indexed_Tier.tsv', sep='\t', index=False)
     
     
-    # also create a table which concatenate all features (arocage + compchem + domains)
-    df_aro_tier['Feature'] = 'Arocage'
+    # also create a table which concatenate all features (compchem + domains)
     df_sm_tier['Feature'] = 'SiteMap'
     df_dom['Feature'] = 'Domain'
     
-    df_aro_tier.rename(columns = {"Auth residue numbers ordered" : "Author indices",
-                                 "Uniprot residue numbers ordered" : "Uniprot indices"},
-                       inplace=True)
     df_dom.rename(columns = {"name" : "Domain name",
                             "Annotation start/end in structure (PDB index)" : "Author indices",
                             "Annotation start/end in structure (Uniprot index)" : "Uniprot indices"},
@@ -148,13 +116,15 @@ if __name__ == '__main__':
     df_dom.sort_values('InterPro acc', inplace=True)
     df_dom['Hotspot Index'] = None
     
-    df_feature = pd.concat([df_sm_tier, df_aro_tier, df_dom])
+    df_feature = pd.concat([df_sm_tier, df_dom])
     
     feature_cols = [
       'Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 
       'Domain name', 'InterPro acc', 
+      'Has_aromatic_cage', 'Aromatic_cage_residues', 'Pesto PPI score',
       'Known ligand', 'Hotspot Index', 'Hotspot', "Liganded (related structures)", "Liganded (this structure)",
-      'SiteScore', 'Dscore', 'volume', 'size']
+      'SiteScore', 'Dscore', 'volume', 'size', 
+      'exposure', 'enclosure', 'contact', 'phobic', 'philic', 'balance', 'don/acc']
     df_feature = df_feature[feature_cols]
     
     
@@ -179,39 +149,22 @@ if __name__ == '__main__':
     
         
     ## count number of each feature type; at this moment, there is no way to distinguish zero or NA for SiteMap
-    df_struct['No. aromatic cages'] = df_struct['Model'].apply(lambda x: np.sum(df_aro['Model ID']==x) )
-    df_struct['No. SiteMap sites'] = df_struct['Model'].apply(lambda x: np.sum(df_sm['Model ID']==x) )
+    df_struct['No. sites'] = df_struct['Model'].apply(lambda x: np.sum(df_sm['Model ID']==x) )
     df_struct['No. T1 sites'] = df_struct['Model'].apply(lambda x: 
                                                          np.sum(df_sm_tier[df_sm_tier['Tier'] == 1]['Model ID']==x)) #TODO
     df_struct['No. T1, T2 sites'] = df_struct['Model'].apply(lambda x: 
                                                              np.sum(df_sm_tier[df_sm_tier['Tier'].notnull()]['Model ID']==x) )
     
-    # uniprotIds_failed = [l.strip().split('_')[1] for l in open(args.md_failed).readlines()]
     uniprotIds_attempted = [l.strip().split('_')[1] for l in open(args.md_attempt).readlines()]
     
+    df_struct.loc[ (df_struct['No. sites']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
+                 'No. sites'] = 'No data'
     
+    df_struct.loc[ (~df_struct['Model'].isin(df_pdb_attempted['PDB_CHAIN'])) & (df_struct['Source DB'] == 'PDB'), 'No. sites'] = 'No data'
     
-    # df_struct.loc[ (df_struct['No. SiteMap sites']==0) & 
-    #               df_struct['Uniprot'].isin(uniprotIds_failed) & 
-    #               (~df_struct['Uniprot'].isin(df_pdb_attempted['Uniprot'])),
-    #               'No. SiteMap sites'] = 'No data'
-    df_struct.loc[ (df_struct['No. SiteMap sites']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
-                 'No. SiteMap sites'] = 'No data'
-
-    # df_struct.loc[ (df_struct['No. aromatic cages']==0) & df_struct['Uniprot'].isin(uniprotIds_failed), 
-    #               'No. aromatic cages'] = 'No data'
-    # df_struct.loc[ (df_struct['No. aromatic cages']==0) & (~df_struct['Uniprot'].isin(uniprotIds_attempted)),
-    #              'No. aromatic cages'] = 'No data'
-    # df_struct.loc[(df_struct['No. aromatic cages']==0) & (df_struct['Source DB']!='AF') & (df_struct['Model'].isin(high_resolu)==False), 'No. aromatic cages'] = 'No data'
-    
-    df_struct.loc[ (~df_struct['Model'].isin(df_pdb_attempted['PDB_CHAIN'])) & (df_struct['Source DB'] == 'PDB'), 'No. SiteMap sites'] = 'No data'
-    
-    df_struct.loc[df_struct['No. SiteMap sites'] == 'No data', 'No. aromatic cages'] = 'No data'
-
-    df_struct.sort_values(['No. T1 sites', 'No. T1, T2 sites', 'No. SiteMap sites'], 
+    df_struct.sort_values(['No. T1 sites', 'No. T1, T2 sites', 'No. sites'], 
                           ascending=[False, False, False], inplace=True)
-    df_struct = df_struct[(df_struct['No. SiteMap sites'] != "No data") ]
-    # uniprotIds_missing = np.unique(df_struct.loc[df_struct['No. SiteMap sites'] == "No data", 'Uniprot'])
+    df_struct = df_struct[(df_struct['No. sites'] != "No data") ]
 
     df_struct.reset_index(inplace=True, drop=True)
     df_struct.to_csv('e3site_structures.tsv', sep='\t', index=False)

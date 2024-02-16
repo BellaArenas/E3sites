@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 from prody import *
 import open3d as o3d
+import networkx as nx
 from scipy.spatial.distance import cdist
             
 def calculate_normal_vector(p1, p2, p3):
@@ -91,14 +92,48 @@ def annotateSite(arr_list, mol, df_annot_sub, n_res = 15):
     return best_annots
     
 
-def sitePestoScore(arr_list, mol, minDist=2.0, minScore=0.35):
+def sitePestoScore(arr_list, mol, maxDist_SiteCA = 5.0, maxDist_CACA = 8.0, minScore=0.35):
     # for each site, extend a residue network satisfy minScore, and see the size and magnitude of the patch
-    return
+    
+    # construct a residue network
+    res_ca_atoms = mol.select("protein and ca")
+    
+    G = nx.Graph()
+    for i in range(len(res_ca_atoms)-1):
+        for j in range(i+1, len(res_ca_atoms)):
+            at1, at2 = res_ca_atoms[i], res_ca_atoms[j]
+            if calcDistance(at1, at2) < maxDist_CACA:
+                if (at1.getOccupancy() > minScore) and (at2.getOccupancy() > minScore):
+                    G.add_edge(i, j)
+    patches = list(nx.connected_components(G))
+    
+    # select seed residues, which are the closest to the site
+    all_patch_scores = []
+    for arr in arr_list:
+        site_res = []
+        for i in range(len(res_ca_atoms)):
+            res = mol.select(f"resindex {i}")
+            if cdist(arr, res.getCoords()).min() < maxDist_SiteCA:
+                site_res.append(i)
+        print(site_res)
+        # find all patches that contain the seed residues
+        patches_sub = []
+        for p in patches:
+            if len(p.intersection(site_res)):
+                patches_sub.extend(list(p))
+        patches_sub = np.sort(patches_sub)
+        # print(patches_sub)
+        patch_score = np.sum([res_ca_atoms[k].getOccupancy() for k in patches_sub])
+        # print(patch_score, patches_sub.size())
+        
+        all_patch_scores.append(patch_score)
+        
+    return all_patch_scores
 
 
 def arocageDetection(arr_list, mol, 
       minDist=5.0, # minimum distance between the residue to the sitepoint cloud
-      maxDist=15.0, # maximum distance between two residues (centroid), to be considered as the same aromatic cage
+      # maxDist=15.0, # maximum distance between two residues (centroid), to be considered as the same aromatic cage
       nn_vpt=20,
       tolerance=0.4
       ):
@@ -106,7 +141,7 @@ def arocageDetection(arr_list, mol,
     aromatic_res = mol.select('resname PHE TYR TRP HIS')
     aromatic_res_atom_coord = aromatic_res.getCoords()
     
-    arocage = []
+    all_arocage = []
     
     for arr in arr_list:
         pcd = o3d.geometry.PointCloud()
@@ -119,16 +154,18 @@ def arocageDetection(arr_list, mol,
         candidate_aro_resnum = np.unique(aromatic_res.getResnums()[dist_to_aro.min(axis=0) < minDist])
 
         # for each candidate aromatic residue, determine the normal
-        print(candidate_aro_resnum)
+        # print(candidate_aro_resnum)
+        arocage = []
         for resnum in candidate_aro_resnum:
-            res = aromatic_res.select("resnum " + str(resnum))
+            res = aromatic_res.select(f"resnum `{resnum}`")
             aa = res.getResnames()[0]
             if aa in ['HIS', "PHE", "TYR"]:
                 atoms = ["CG", "CD2", "CE1"]
             else: #TRP
                 atoms = ["CG", "CD2", "CE2"]
             coord = res.getCoords()[np.isin(res.getNames(), atoms)]
-            assert coord.shape == (3, 3)
+            if not coord.shape == (3, 3):
+                continue
             # normal
             aro_normal = calculate_normal_vector(coord[0], coord[1], coord[2])
             
@@ -149,8 +186,10 @@ def arocageDetection(arr_list, mol,
                 continue
             if np.median(dot_products) > tolerance:
                 arocage.append((resnum, aa))
+        
+        all_arocage.append(arocage)
                 
-    return arocage
+    return all_arocage
 
 # mol = parsePDB()
 # sitemap_coords = readSiteMapPointCloud(mol)
@@ -203,6 +242,7 @@ if __name__ == '__main__':
     if Nsitemap == 0: # write an empty dataframe
         df_out = pd.DataFrame.from_records([],
                                       columns = ['Model ID', 'InterPro_Name', 'InterPro_Accession',
+                                                'Has_aromatic_cage', 'Aromatic_cage_residues', 'Pesto PPI score',
                                                  f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up',
                                                 'FeatureIndex'])
         f_out = f'{model}.SiteGeometricFeatures_{masif_cut}.tsv'
@@ -218,11 +258,16 @@ if __name__ == '__main__':
     
     for i in range(Nsitemap):
         for j in range(Nmasif):
-            pcd_i, pcd_j = site_coords[i], masif_coords[j]
+            pcd_i, pcd_j = sitemap_coords[i], masif_coords[j]
             dist_ij = cdist(pcd_i, pcd_j)
             dist_between_sites_and_masif_min[i, j] = dist_ij.min()
             dist_between_sites_and_masif_median[i, j] = np.median(np.min(dist_ij, axis=1))
     
+    # arocage
+    all_arocages = arocageDetection(sitemap_coords, mol)
+    
+    # pesto
+    all_pesto_scores = sitePestoScore(sitemap_coords, mol)
     
     records = []
     for i in range(Nsitemap):
@@ -240,18 +285,24 @@ if __name__ == '__main__':
             min_distance_2_masif = np.Inf
             min_median_distance_2_masif = np.Inf
         
-        records.append((model, site_annot[0], site_annot[1], 
-                        min_distance_2_masif, min_median_distance_2_masif))
-        
+        if len(all_arocages[i]) > 2: # need 3 aromatic residues to call an arocage
+            records.append((model, site_annot[0], site_annot[1], 
+                            True, ','.join([str(x[0]) for x in all_arocages[i]]), all_pesto_scores[i],
+                            min_distance_2_masif, min_median_distance_2_masif))
+        else:
+            records.append((model, site_annot[0], site_annot[1], 
+                            False, None, all_pesto_scores[i],
+                            min_distance_2_masif, min_median_distance_2_masif))
 
     # for each site, calculate features
     df_out = pd.DataFrame.from_records(records,
                                       columns = ['Model ID', 'InterPro_Name', 'InterPro_Accession',
+                                                 'Has_aromatic_cage', 'Aromatic_cage_residues', 'Pesto PPI score',
                                                  f'MinDist_Masif_{masif_cut}up', f'MinMedianDist_Masif_{masif_cut}up'])
     
     df_out['FeatureIndex'] = np.array(df_out.index) +1
 
-    for c in df_out.columns.tolist()[3:]:
+    for c in df_out.columns.tolist()[5:]:
         if df_out[c].dtype == 'float': 
             df_out[c] = round(df_out[c], 2)
     

@@ -23,8 +23,8 @@ params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_clean
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
 
 params.masifPath = "/home/fzheng/work/projects/masif"
-params.pestoAFPath = ""
-params.pestoPDBPath = ""
+params.pestoAFPath = "/home/fzheng/work/projects/pesto/human_alphafold"
+params.pestoPDBPath = "/home/fzheng/work/projects/aromatic_cage/transferPoints/pesto"
 
 
 process addPotentialToPdb {
@@ -59,11 +59,6 @@ process addVolptsToPdb {
     publishDir "$launchDir/structs/$model", mode: 'copy' // I think subdirectory can be auto created
     
     script:
-    // adding the below will stop caching - I think it makes pubDir an input (changing after every run), thus not good
-        
-    // pubDir = "$launchDir/structs/$model"
-    // mydir = file(pubDir)
-    // if ( mydir.exists() == false ) { mydir.mkdirs() }
 
     """
     python3 /home/fzheng/scripts/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
@@ -121,14 +116,14 @@ process concat_geo_features {
     lsTables=($allGeoFiles)
     header=`head -n 1 \$lsTables`
     sed -i '1d' $allGeoFiles
-    cat $allGeoFiles | sort -t\$'\t' -k1,2 -k12,12n > tmp.tsv
+    cat $allGeoFiles | sort -t\$'\t' -k1,1 -k9,9n > tmp.tsv
     echo -e \"\$header\" | cat - tmp.tsv > siteGeoFeatures_aggregated.tsv
     """
 }
 
 
 process makeDisplayTables {
-//    cache false
+    cache false
     input:
         path sitemapTable
         path geometricTable

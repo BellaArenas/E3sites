@@ -46,7 +46,8 @@ if __name__ == '__main__':
     #     os.system(f'cp {src_pdb} {model}.add_masif.pdb') # still create a structure for downstream, but won't have MASIF cloud
     #     exit(0)
             
-    combined = parsePDB(src_pdb)
+    combined = parsePDB(src_pdb, model=1)
+    combined = combined.select('not element H').toAtomGroup()
     
     # add pesto potential in b-factor and occupancies (only for PDB; AF already done)
     
@@ -54,11 +55,19 @@ if __name__ == '__main__':
         
         if os.path.isfile(pesto_ppi_src):
             pesto = parsePDB(pesto_ppi_src)
-            combined.setOccupancies(pesto.getOccupancies())
-            
+            try:
+                combined.setOccupancies(pesto.getOccupancies())
+            except:
+                combined.setOccupancies(0)
+                print(f'Warning: {model} pesto potential has different number of atoms')
+                
         if os.path.isfile(pesto_lig_src):
             pesto = parsePDB(pesto_lig_src)
-            combined.setBetas(pesto.getBetas())
+            try:
+                combined.setBetas(pesto.getBetas())
+            except:
+                combined.setBetas(0)
+                print(f'Warning: {model} pesto potential has different number of atoms')
             
         
     # add MASIF point clouds

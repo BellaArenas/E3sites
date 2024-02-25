@@ -26,6 +26,8 @@ params.masifPath = "/home/fzheng/work/projects/masif"
 params.pestoAFPath = "/home/fzheng/work/projects/pesto/human_alphafold"
 params.pestoPDBPath = "/home/fzheng/work/projects/aromatic_cage/transferPoints/pesto"
 
+params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
+
 
 process addPotentialToPdb {
     
@@ -67,7 +69,7 @@ process addVolptsToPdb {
 
 
 process generateGeometricFeatures {
-    
+
     input:
         path structFile // add_masif_volpts.pdb
         path domainTable
@@ -103,7 +105,7 @@ process concat_sitemap_table {
 
 
 process concat_geo_features {
-    
+
     input:
         path allGeoFiles
     
@@ -123,7 +125,7 @@ process concat_geo_features {
 
 
 process makeDisplayTables {
-    cache false
+
     input:
         path sitemapTable
         path geometricTable
@@ -166,6 +168,28 @@ process conservationPerStructure {
 }
 
 
+process makePymolSession {
+    
+    input:
+        path structFile
+        path tsvFiles
+        val pymolPath
+        
+    output:
+        path "${model}.pse"
+        
+        
+    publishDir "$launchDir/structs/$model", mode: 'copy'
+    
+    script:
+    model = structFile.simpleName
+    """
+    python3 /home/fzheng/scripts/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
+    ${pymolPath} -cq /home/fzheng/scripts/makePymolSession_2.py -- params.json
+    """
+    
+}
+
 workflow {
     
     
@@ -204,4 +228,5 @@ workflow {
     
     makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, params.domainTable, params.domainDefTable, params.mxmdAttempted, params.PDBtransferTable)
     conservationPerStructure(makeDisplayTables.out, params.siftTable, params.conservation)
+    makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
 }

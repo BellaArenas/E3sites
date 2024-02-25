@@ -159,6 +159,8 @@ def arocageDetection(arr_list, mol,
         res_obj = []
         for resnum in candidate_aro_resnum:
             res = aromatic_res.select(f"resnum `{resnum}` and sidechain")
+            if res == None:
+                continue
             aa = res.getResnames()[0]
             if aa in ['HIS', "PHE", "TYR"]:
                 atoms = ["CG", "CD2", "CE1"]

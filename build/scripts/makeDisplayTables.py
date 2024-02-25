@@ -52,7 +52,7 @@ if __name__ == '__main__':
     df_geo.loc[df_geo['InterPro_Accession'].isin(good_dom), 'Domain_flag'] = 'Good'
     
                        
-    df_geo1 = df_geo[df_geo['Has_aromatic_cage'] &
+    df_geo1 = df_geo[df_geo['Has aromatic cage'] &
                        (df_geo['MinMedianDist_Masif_0.6up'] < 5.5) &
                        (df_geo['Domain_flag'] != 'Bad')]
     df_geo2 = df_geo[(df_geo['MinMedianDist_Masif_0.6up'] < 5.5) & 
@@ -97,7 +97,7 @@ if __name__ == '__main__':
     df_sm_tier["Liganded (this structure)"] = df_sm_tier.apply(lambda row: (row["Model ID"] +':') in row["Known ligand"], axis=1) # this couldn't be true for all AF models
     
     # write aromatic cage, pesto score
-    for c in ["Has_aromatic_cage", "Aromatic_cage_residues", "Pesto PPI score"]:
+    for c in ["Has aromatic cage", "Aromatic cage residues", "Pesto PPI score"]:
         df_sm_tier[c] = df_sm_tier.apply(lambda row: df_geo.loc[(df_geo["Model ID"] == row["Model ID"]) & (df_geo["FeatureIndex"] == row["Hotspot Index"]), c].tolist()[0], axis=1)
     
     # sort this
@@ -121,7 +121,7 @@ if __name__ == '__main__':
     feature_cols = [
       'Model ID', 'Feature', 'Tier', 'Author indices', 'Uniprot indices', 
       'Domain name', 'InterPro acc', 
-      'Has_aromatic_cage', 'Aromatic_cage_residues', 'Pesto PPI score',
+      'Has aromatic cage', 'Aromatic cage residues', 'Pesto PPI score',
       'Known ligand', 'Hotspot Index', 'Hotspot', "Liganded (related structures)", "Liganded (this structure)",
       'SiteScore', 'Dscore', 'volume', 'size', 
       'exposure', 'enclosure', 'contact', 'phobic', 'philic', 'balance', 'don/acc']

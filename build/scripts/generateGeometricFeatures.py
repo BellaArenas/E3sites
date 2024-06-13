@@ -92,7 +92,7 @@ def annotateSite(arr_list, mol, df_annot_sub, n_res = 15):
     return best_annots
     
 
-def sitePestoScore(arr_list, mol, maxDist_SiteCA = 5.0, maxDist_CACA = 8.0, minScore=0.35):
+def sitePestoScore(arr_list, mol, dist1_SiteCA = 15.0, dist2_SiteCA=35.0, maxDist_CACA = 8.0, minBonusScore=0.35):
     # for each site, extend a residue network satisfy minScore, and see the size and magnitude of the patch
     
     # construct a residue network
@@ -103,32 +103,43 @@ def sitePestoScore(arr_list, mol, maxDist_SiteCA = 5.0, maxDist_CACA = 8.0, minS
         for j in range(i+1, len(res_ca_atoms)):
             at1, at2 = res_ca_atoms[i], res_ca_atoms[j]
             if calcDistance(at1, at2) < maxDist_CACA:
-                if (at1.getOccupancy() > minScore) and (at2.getOccupancy() > minScore):
+                if (at1.getOccupancy() > minBonusScore) and (at2.getOccupancy() > minBonusScore):
                     G.add_edge(i, j)
     patches = list(nx.connected_components(G))
     
     # select seed residues, which are the closest to the site
-    all_patch_scores = []
+    all_site_pesto_scores = []
+    
     for arr in arr_list:
         site_res = []
         for i in range(len(res_ca_atoms)):
             res = mol.select(f"resindex {i}")
-            if cdist(arr, res.getCoords()).min() < maxDist_SiteCA:
+            if np.median(cdist(arr, res.getCoords())) < dist1_SiteCA:
                 site_res.append(i)
+        
+        local_score = np.mean([res_ca_atoms[k].getOccupancy() for k in site_res])
+        
         # print(site_res)
         # find all patches that contain the seed residues
-        patches_sub = []
+
+        bonus_score_best = 0
+        bonus_score_best_mean = 0
         for p in patches:
-            if len(p.intersection(site_res)):
-                patches_sub.extend(list(p))
-        patches_sub = np.sort(patches_sub)
-        # print(patches_sub)
-        patch_score = np.sum([res_ca_atoms[k].getOccupancy() for k in patches_sub])
-        # print(patch_score, patches_sub.size())
+            bonus_score = 0
+            p_res = np.array(list(p))
+            for pi in p_res:
+                res = mol.select(f"resindex {pi}")
+                if np.median(cdist(arr, res.getCoords())) < dist2_SiteCA:
+                    if res_ca_atoms[pi].getOccupancy() > minBonusScore:
+                        bonus_score += (res_ca_atoms[pi].getOccupancy() - minBonusScore)
+            
+            if bonus_score > bonus_score_best:
+                bonus_score_best = bonus_score
+                bonus_score_best_mean = bonus_score / p_res.size
         
-        all_patch_scores.append(patch_score)
+        all_site_pesto_scores.append(local_score + bonus_score_best_mean)
         
-    return all_patch_scores
+    return all_site_pesto_scores
 
 
 def arocageDetection(arr_list, mol, 

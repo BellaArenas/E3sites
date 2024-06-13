@@ -2,10 +2,13 @@ from schrodinger import structure
 from schrodinger.job import jobcontrol
 import os, sys, argparse, subprocess, glob, shutil
 
+os.environ["USER"] = "fzheng"
+os.system(os.environ["SCHRODINGER"] + "/jsc local-server-start")
+
 MXMD = os.path.join(os.environ["SCHRODINGER"],"mxmd")
 MULTISIM = os.path.join(os.environ["SCHRODINGER"],"utilities","multisim")
 
-gserv = "gpu-t4-1x"
+gserv = "localhost"
 nsim = "5"
 eq_time = "10000"
 snap_time = "2500"
@@ -19,7 +22,7 @@ parser.add_argument('-i', '--input', nargs="+", help='Input mae files', required
 args = parser.parse_args()
 
 for f in args.input:
-    dirname, filename = os.path.dirname(f), os.path.basename(f)
+    dirname, filename = os.path.dirname(f).split("/")[-1], os.path.basename(f)
     if os.path.exists(dirname + '/' + dirname + '_results'):
         continue
     os.chdir(dirname)
@@ -48,7 +51,7 @@ for f in args.input:
             "-m", "{0}.msj".format(dirname),
             "-verbose"]
         job = jobcontrol.launch_job(cmd)
-        # job.wait()
+        job.wait() # comment out this line if using Schrodinger GCP
         os.chdir(odir)
         # break
     else:

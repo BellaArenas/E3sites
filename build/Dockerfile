@@ -8,7 +8,7 @@ RUN pip3 install open3d
 
 ARG user="fzheng"
 RUN [[ -d /home/fzheng ]] && rm -r /home/fzheng
-ARG userid="1001"
+ARG userid="1009"
 RUN adduser --uid $userid --ingroup root --disabled-password $user
 RUN echo "%root ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 

@@ -8,14 +8,12 @@ process cleanupTraj {
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
 
     input:
-    val domain
-    path mxmd_files
+        tuple val(domain), path(mxmd_files)
 
     output:
-    path "${domain}.cms"
-    path "${domain}.xtc"
-    path "${domain}_info.csv"
-    path("snapshots/${domain}*.pdb"), emit: pdb // include merged cms, xtc, and dataframe; also the pdb files 
+        tuple path("${domain}.cms"), path("${domain}.xtc"), emit: trj
+        path("${domain}.info.csv"), emit: info
+        path "snapshots/${domain}*.pdb", emit: pdb // include merged cms, xtc, and dataframe; also the pdb files 
 
     // not publish since xtc files are quite big
 
@@ -28,16 +26,15 @@ process cleanupTraj {
 
 process convertInVMD {
     // convert the merged.cms and merged.xtc to pdb and dcd files in VMD for easier analysis in other programs
-    container: // TODO
+    // container: // TODO
 
     input:
-    tuple path(cms, stageAs: "input.cms"), path(xtc, stageAs: "input.xtc")
+        tuple path(cms, stageAs: "input.cms"), path(xtc, stageAs: "input.xtc")
 
     output:
-    path "${domain}.dcd"
-    path "${domain}.pdb"
+        tuple path("${domain}.dcd"), path("${domain}.pdb")
 
-    publishDir: "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
 
     script:
     domain = xtc.simpleName
@@ -56,10 +53,10 @@ process runPesto {
     accelerator 1
 
     input:
-    path "*.pdb"
+        path "*.pdb"
 
     output:
-    path "*_i0.pdb"
+        path "*_i0.pdb"
 
     shell: // TODO, maybe need a conda python3
     '''
@@ -74,16 +71,17 @@ process reindexPesto {
     // pesto file always renumber from 1, also has another issues about the terminal caps, thus they need to be renumbered
 
     input:
-    val domain
-    path ref_mol
-    path pesto_mols
+        tuple val(domain), path(pdbs)
 
     output:
-    path "*_reindex.pdb"
+        path "${domain}.pesto_reindex.tar.gz"
+
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
 
     script:
     """
-    pesto_file_reindex.py $ref_mol
+    pesto_file_reindex.py ${domain}.pdb
+    tar -czf ${domain}.pesto_reindex.tar.gz -C reindexed .
     """
 
 }
@@ -91,42 +89,79 @@ process reindexPesto {
 process calcSitePestoScore {
     // calculate the PeSTo score for each site; note there could be multiple sites for one protein
     // will output a dataframe with the distribution of the pesto score; will also do some summary statistics
-    container: 
 
     input:
+        tuple val(domain), path(files)
 
     output:
+        path "${domain}.*pesto.csv" // multiple files, one for each site
+    
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
 
     script:
+    """
+    """
 }
 
 process calculateMode {
     // project MD structures to one axis that most explain the PeSTo score and calculate the collective motion to explain the PeSTo score
 
+    input:
+        tuple val(domain), path(files) // all other types of input files (figure out extension in script)
+    
+    output:
+        path "*.nmd" // multiple sites
+
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
+
+    script:
+    """
+    """
 }
 
 // THINK: should AFensemble be included here? Maybe as a separate pipeline?
 
 workflow {
 
-    mxmd_files = new File("${params.input_list}").readLines().collect{ line -> "${directory}/${line}/*/*_5-out.tgz" }
-    Channel.fromPath(mxmd_files).map{ [it.toString().split("/")[-3], it] }.groupTuple().set { domain_mxmd }
+    // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
 
-    site_files = 
+    lines = new File("example.txt").readLines().collect{ l -> l.split(',') }
+    mxmd_files = lines.collect{ l -> "${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz" }.unique()
+    sitemap_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb"] }.unique()
+    pesto_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb"] }.unique()
 
-    cleanupTraj(domain_mxmd)
+    // println lines
+    // println mxmd_files
+    // println sitemap_files
+    // println pesto_files
+    
+    Channel.fromPath(mxmd_files).map{ [it.toString().split("/")[-3], it] }.groupTuple().set{ mxmd_files }
+    Channel.from(sitemap_files).concat(Channel.from(pesto_files)).set{ ref_files }
+
+    cleanupTraj(mxmd_files)
+
     convertInVMD(
-        cleanupTraj.out.map{ [it[0], it[1]] } 
+        cleanupTraj.out.trj
         ).map{ [it[1].simpleName, it[1]] }
-        .set{ refmol_tagged }
+        .set{ ref_frame }
     runPesto(
         cleanupTraj.out.pdb
         ).map{ [it[0].simpleName, it] }
-        .set{ pesto_tagged }
-    reindexPesto( refmol_tagged.concat(pesto_tagged).groupTuple() )
+        .set{ pesto }
+    reindexPesto(
+        ref_frame.concat(pesto).groupTuple() 
+        ).map{ [it.simpleName, it] }
+        .set{ pesto_ri }
     
     // pair the pesto files with site files and the reference structure (here the reference structure is in AF)
-    // calcSitePestoScore
+    calcSitePestoScore(
+        pesto_ri.concat(ref_files).concat(
+            cleanupTraj.out.info.map{ [it.simpleName, it] }
+        ).groupTuple()
+    ).map{ [it[0].simpleName, it] }
+    .set{ pesto_info }
     // calculateMode
-
+    calculateMode(
+        pesto_ri.concat(pesto_info).groupTuple()
+    )
 }

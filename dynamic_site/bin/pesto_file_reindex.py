@@ -22,5 +22,5 @@ for f in pesto_files:
   for i, r in enumerate(hv.iterResidues()):
     r.setResnum(resnums[i][0])
     r.setIcode(resnums[i][1])
-  writePDB(outf, mol)
+  writePDB("reindexed/" + outf, mol)
   

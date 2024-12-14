@@ -1,3 +1,5 @@
+#!/home/docker-user/opt/schrodinger2023-2/run python3
+
 import os, sys, glob, itertools
 import numpy as np
 
@@ -31,6 +33,7 @@ os.system(f"mv {domain}-out.cms {domain}.cms")
 
 n_concat_steps = int(len(subdir) * n_steps / downsize_trj)
 
+os.makedirs("snapshots")
 cmd = f'$SCHRODINGER/run trj2mae.py -s 0:{n_concat_steps}:{downsize_pdb} -extract-asl protein -align-asl protein -separate -out-format pdb {domain}.cms {domain}.xtc snapshots/{domain}.frame'
 os.system(cmd)
 
@@ -41,7 +44,7 @@ combo = list(itertools.product(solvents, repeats))
 cuts = np.linspace(0, n_concat_steps, len(combo) + 1)
 times = np.arange(cuts[1]) * 24
 
-with open(f"{domain}_info.csv", "w") as fh:
+with open(f"{domain}.info.csv", "w") as fh:
     fh.write("Frame,Solvent,Replicate,Time(ps)\n")
     for i in range(len(cuts)-1):
         for f in np.arange(cuts[i], cuts[i+1]):

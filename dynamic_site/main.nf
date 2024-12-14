@@ -19,17 +19,17 @@ process cleanupTraj {
 
     script:
     """
-    for f in *.tgz; do tar -xvf !{f}; done
+    for f in *.tgz; do tar -xvf \$f; done
     run_schrodinger.py $domain
     """
 }
 
 process convertInVMD {
     // convert the merged.cms and merged.xtc to pdb and dcd files in VMD for easier analysis in other programs
-    // container: // TODO
 
     input:
-        tuple path(cms, stageAs: "input.cms"), path(xtc, stageAs: "input.xtc")
+        tuple path(cms), path(xtc)
+        path tcl
 
     output:
         tuple path("${domain}.dcd"), path("${domain}.pdb")
@@ -39,7 +39,9 @@ process convertInVMD {
     script:
     domain = xtc.simpleName
     """
-    vmd -dispdev text -e clean_trj.tcl
+    mv $cms input.cms
+    mv $xtc input.xtc
+    vmd -dispdev text -e $tcl
     mv cleaned.dcd ${domain}.dcd
     mv cleaned.pdb ${domain}.pdb
     """
@@ -49,11 +51,11 @@ process runPesto {
     // run PeSTo on the snapshots extracted from the trajectory
 
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/pesto"
-    queue 'queue-ds-seqera-gpu'
+    label 'gpu'
     accelerator 1
 
     input:
-        path "*.pdb"
+        path pdbs
 
     output:
         path "*_i0.pdb"
@@ -62,7 +64,7 @@ process runPesto {
     '''
     wd=`realpath $PWD`
     cd /home/fzheng/PeSTo
-    python3 apply_model.py --data-path $wd
+    /home/fzheng/mambaforge/envs/pesto/bin/python3 apply_model.py --data-path $wd
     cd $wd
     '''
 }
@@ -71,7 +73,7 @@ process reindexPesto {
     // pesto file always renumber from 1, also has another issues about the terminal caps, thus they need to be renumbered
 
     input:
-        tuple val(domain), path(pdbs)
+        tuple path(refpdb), path(pdbs)
 
     output:
         path "${domain}.pesto_reindex.tar.gz"
@@ -79,8 +81,9 @@ process reindexPesto {
     publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
 
     script:
+    domain = refpdb.simpleName
     """
-    pesto_file_reindex.py ${domain}.pdb
+    pesto_file_reindex.py $refpdb
     tar -czf ${domain}.pesto_reindex.tar.gz -C reindexed .
     """
 
@@ -94,12 +97,14 @@ process calcSitePestoScore {
         tuple val(domain), path(files)
 
     output:
-        path "${domain}.*pesto.csv" // multiple files, one for each site
+        path "${domain}.*pesto.tsv" // multiple files, one for each site
     
     publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
 
     script:
     """
+    tar -xf ${domain}.pesto_reindex.tar.gz
+    calcSitePestoScore.py 
     """
 }
 
@@ -116,6 +121,8 @@ process calculateMode {
 
     script:
     """
+    tar -xf ${domain}.pesto_reindex.tar.gz
+    calculateMode.py
     """
 }
 
@@ -125,7 +132,7 @@ workflow {
 
     // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
 
-    lines = new File("example.txt").readLines().collect{ l -> l.split(',') }
+    lines = new File(params.input).readLines().collect{ l -> l.split(',') }
     mxmd_files = lines.collect{ l -> "${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz" }.unique()
     sitemap_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb"] }.unique()
     pesto_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb"] }.unique()
@@ -141,7 +148,7 @@ workflow {
     cleanupTraj(mxmd_files)
 
     convertInVMD(
-        cleanupTraj.out.trj
+        cleanupTraj.out.trj, params.tcl
         ).map{ [it[1].simpleName, it[1]] }
         .set{ ref_frame }
     runPesto(
@@ -149,19 +156,20 @@ workflow {
         ).map{ [it[0].simpleName, it] }
         .set{ pesto }
     reindexPesto(
-        ref_frame.concat(pesto).groupTuple() 
+        ref_frame.concat(pesto).groupTuple().map{ it[1] }  
         ).map{ [it.simpleName, it] }
         .set{ pesto_ri }
     
     // pair the pesto files with site files and the reference structure (here the reference structure is in AF)
+    // pesto_ri.view()
     calcSitePestoScore(
-        pesto_ri.concat(ref_files).concat(
+        pesto_ri.concat(ref_files.map{ [it[0].toString(), it[1]] }).concat( // this toString is very tricky
             cleanupTraj.out.info.map{ [it.simpleName, it] }
         ).groupTuple()
-    ).map{ [it[0].simpleName, it] }
-    .set{ pesto_info }
+    ).set{ pesto_info }
     // calculateMode
+
     calculateMode(
-        pesto_ri.concat(pesto_info).groupTuple()
+        pesto_info.flatten().map{ [it.simpleName, it] }.concat(pesto_ri).groupTuple()
     )
 }

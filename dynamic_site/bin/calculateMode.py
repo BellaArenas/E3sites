@@ -49,7 +49,7 @@ for i, f in enumerate(pesto_fs):
 
     with open(outf, "w") as fw:
         for l in nmd_ls:
-            if l.startswith(""):
+            if l.startswith("nmwiz_load"):
                 fw.write(f"nmwiz_load {outf}\n")
             elif not l.startswith("mode"):
                 fw.write(l + "\n")

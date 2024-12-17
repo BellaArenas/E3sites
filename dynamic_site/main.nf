@@ -193,6 +193,6 @@ workflow {
         pesto_info.flatten().map{ [it.simpleName, it] }.concat(pesto_ri).groupTuple()
     )
     calculateMaxPeak(
-        pesto_info.flatten().map{ [it.simpleName, it] }
+        pesto_info.flatten().map{ [it.simpleName, it] }.groupTuple()
     )
 }

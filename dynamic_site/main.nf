@@ -6,6 +6,7 @@ process cleanupTraj {
     // only keep protein atoms; subsample concatenate all trajs (different solvent, replicates) into one, and generate a dataframe to track this process
     
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
+    memory '8 GB'
 
     input:
         tuple val(domain), path(mxmd_files)
@@ -110,7 +111,6 @@ process calcSitePestoScore {
 
 process calculateMode {
     // project MD structures to one axis that most explain the PeSTo score and calculate the collective motion to explain the PeSTo score
-    cache false
     input:
         tuple val(domain), path(files) // all other types of input files (figure out extension in script)
     
@@ -123,6 +123,23 @@ process calculateMode {
     """
     tar -xf ${domain}.pesto_reindex.tar.gz
     calculateMode.py
+    """
+}
+
+process calculateMaxPeak {
+    // apply Gaussian mixture model to fit the distribution and extract the center of the maximum peak
+
+    input:
+        tuple val(domain), path(files)
+    
+    output:
+        path "${domain}.peaks.tsv"
+
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
+
+    script:
+    """
+    calculateMaxPeak.py
     """
 }
 
@@ -174,5 +191,8 @@ workflow {
 
     calculateMode(
         pesto_info.flatten().map{ [it.simpleName, it] }.concat(pesto_ri).groupTuple()
+    )
+    calculateMaxPeak(
+        pesto_info.flatten().map{ [it.simpleName, it] }
     )
 }

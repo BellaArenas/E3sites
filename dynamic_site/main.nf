@@ -110,7 +110,7 @@ process calcSitePestoScore {
 
 process calculateMode {
     // project MD structures to one axis that most explain the PeSTo score and calculate the collective motion to explain the PeSTo score
-
+    cache false
     input:
         tuple val(domain), path(files) // all other types of input files (figure out extension in script)
     

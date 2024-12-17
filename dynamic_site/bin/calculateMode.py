@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 
+import os
 import numpy as np
 import pandas as pd
 import glob
@@ -55,4 +56,7 @@ for i, f in enumerate(pesto_fs):
                 fw.write(l + "\n")
             else:
                 info = l.split()
+                info[2] = f"{pls.score(flat_coords, y):.2f}"
                 fw.write(" ".join(info[:3]) + " " + " ".join(loadings.round(3).flatten().astype(str)) + "\n")
+
+os.remove("test.nmd")

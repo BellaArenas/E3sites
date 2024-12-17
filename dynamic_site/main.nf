@@ -131,19 +131,22 @@ process calculateMode {
 workflow {
 
     // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
-
-    lines = new File(params.input).readLines().collect{ l -> l.split(',') }
-    mxmd_files = lines.collect{ l -> "${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz" }.unique()
-    sitemap_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb"] }.unique()
-    pesto_files = lines.collect{ l -> ["${l[0]}-D${l[1]}", "${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb"] }.unique()
-
-    // println lines
-    // println mxmd_files
-    // println sitemap_files
-    // println pesto_files
+    lines = Channel.fromPath(params.input).splitCsv()
     
-    Channel.fromPath(mxmd_files).map{ [it.toString().split("/")[-3], it] }.groupTuple().set{ mxmd_files }
-    Channel.from(sitemap_files).concat(Channel.from(pesto_files)).set{ ref_files }
+    mxmd_files = lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }.unique()
+    sitemap_files = lines.map{ l -> [
+        "${l[0]}-D${l[1]}", 
+        file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
+        ] }.unique()
+    pesto_files = lines.map{ l -> [
+        "${l[0]}-D${l[1]}", 
+        file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
+        ] }.unique()
+
+    // mxmd_files.view()
+    mxmd_files.map{ [it[0].toString().split("/")[-3], it] }.set{ mxmd_files }
+    // mxmd_files.view()
+    sitemap_files.concat(pesto_files).set{ ref_files }
 
     cleanupTraj(mxmd_files)
 

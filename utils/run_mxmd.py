@@ -2,24 +2,25 @@ from schrodinger import structure
 from schrodinger.job import jobcontrol
 import os, sys, argparse, subprocess, glob, shutil
 
-os.environ["USER"] = "fzheng"
+os.environ["USER"] = "docker-user"
 os.system(os.environ["SCHRODINGER"] + "/jsc local-server-start")
 
 MXMD = os.path.join(os.environ["SCHRODINGER"],"mxmd")
 MULTISIM = os.path.join(os.environ["SCHRODINGER"],"utilities","multisim")
+
+odir = os.getcwd()
+
+parser = argparse.ArgumentParser(description='Run MXMD')
+parser.add_argument('-i', '--input', nargs="+", help='Input mae files', required=True)
+parser.add_argument('--maxjob', type=int, default=4, help='set equal to the number of GPU for best performance')
+args = parser.parse_args()
 
 gserv = "localhost"
 nsim = "5"
 eq_time = "10000"
 snap_time = "2500"
 solvent_list = "acetone,isopropanol,pyridine"
-maxjob = "15"
-
-odir = os.getcwd()
-
-parser = argparse.ArgumentParser(description='Run MXMD')
-parser.add_argument('-i', '--input', nargs="+", help='Input mae files', required=True)
-args = parser.parse_args()
+maxjob = str(args.maxjob)
 
 for f in args.input:
     dirname, filename = os.path.dirname(f).split("/")[-1], os.path.basename(f)

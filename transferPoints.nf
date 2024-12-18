@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 
 params.uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
 params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
-params.sitemapTable = "${launchDir}/sitemap_hotspots.tsv"
+params.sitemapTable = "${launchDir}/sitemap_hotspots_AF.tsv"
 
 params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
 params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"

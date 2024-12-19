@@ -112,8 +112,8 @@ for sf in site_map_fs:
         )
         p_mol1 = applyTransformation(trans, p_mol)
         rmsd = calcRMSD(
-            p_mol1.select("heavy and resnum " + " ".join(site_residues) + " and icode _"),
-            refmol.select("heavy and resnum " + " ".join(site_residues))
+            p_mol1.select("heavy and backbone resnum " + " ".join(site_residues) + " and icode _"),
+            refmol.select("heavy and backbone resnum " + " ".join(site_residues))
         )
         # calculate pesto score with the transformed structure
         pesto_score = sitePestoScore(site_coords, p_mol1)

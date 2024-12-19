@@ -196,7 +196,7 @@ workflow {
     // calculateMode
 
     calculateMode(
-        pesto_info.flatten().map{ [it.simpleName, it] }.join(pesto_ri)
+        pesto_info.flatten().map{ [it.simpleName, it] }.groupTuple().join(pesto_ri)
     )
     calculateMaxPeak(
         pesto_info.flatten().map{ [it.simpleName, it] }.groupTuple()

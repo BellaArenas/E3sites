@@ -154,7 +154,10 @@ workflow {
     sitemap_files = lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
-        ] }.unique().groupTuple().filter{ it[1].size() > 0 }
+        ] }.unique()
+        .groupTuple()
+        .map{ [it[0], it[1].flatten() ]}
+        .filter{ it[1].size() > 0 }  // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
     pesto_files = lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
@@ -186,7 +189,9 @@ workflow {
     // pair the pesto files with site files and the reference structure (here the reference structure is in AF)
     // pesto_ri.view()
     // ref_files.view()
-    
+    // pesto_ri.join(ref_files).join(
+    //         cleanupTraj.out.info.map{ [it.simpleName, it] }
+    //     ).view()
     calcSitePestoScore(
         pesto_ri.join(ref_files).join(
             cleanupTraj.out.info.map{ [it.simpleName, it] }

@@ -95,10 +95,10 @@ process calcSitePestoScore {
     // will output a dataframe with the distribution of the pesto score; will also do some summary statistics
 
     input:
-        tuple val(domain), path(files1), path(files2), path(files3), path(files4) // order 1,2,3 does not matter
+        tuple val(domain), path(f1), path(f2), path(f3), path(f4) // order does not matter
 
     output:
-        path "${domain}.*pesto.tsv"// multiple files, one for each site
+        path "${domain}.*pesto.tsv"// one for each site
     
     publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
 
@@ -112,7 +112,7 @@ process calcSitePestoScore {
 process calculateMode {
     // project MD structures to one axis that most explain the PeSTo score and calculate the collective motion to explain the PeSTo score
     input:
-        tuple val(domain), path(files1), path(files2) // all other types of input files (order does not matter; figure out extension in script)
+        tuple val(domain), path(f1), path(f2) // all other types of input files (order does not matter; figure out extension in script)
     
     output:
         path "*.nmd" // multiple sites
@@ -155,9 +155,10 @@ workflow {
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
         ] }.unique()
-        .groupTuple()
-        .map{ [it[0], it[1].flatten() ]}
-        .filter{ it[1].size() > 0 }  // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
+        .filter{ it[1].size() > 0 }
+        .transpose()
+        .filter{ it[1].exists() }
+         // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
     pesto_files = lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
@@ -168,7 +169,7 @@ workflow {
     // sitemap_files.view()
 
     mxmd_files.map{ [it[0].toString().split("/")[-3], it] }.set{ mxmd_files }
-    sitemap_files.join(pesto_files).set{ ref_files } // join make sure only those keys exists in both array can proceed
+    pesto_files.cross(sitemap_files).map{ [it[0][0], it[0][1], it[1][1]] }.set{ ref_files } // join make sure only those keys exists in both array can proceed
     
     // ref_files.view()
     
@@ -189,21 +190,19 @@ workflow {
     // pair the pesto files with site files and the reference structure (here the reference structure is in AF)
     // pesto_ri.view()
     // ref_files.view()
-    // pesto_ri.join(ref_files).join(
-    //         cleanupTraj.out.info.map{ [it.simpleName, it] }
-    //     ).view()
-    calcSitePestoScore(
-        pesto_ri.join(ref_files).join(
-            cleanupTraj.out.info.map{ [it.simpleName, it] }
-        )
-    ).set{ pesto_info }
-    
-    // calculateMode
 
+    pesto_ri.join(
+        cleanupTraj.out.info.map{ [it.simpleName, it] }
+        ).cross(ref_files)
+        .map{ [it[0][0], it[0][1], it[0][2], it[1][1], it[1][2] ] }
+        .set{ calc_inputs }
+
+    calcSitePestoScore(calc_inputs)
+    
     calculateMode(
-        pesto_info.flatten().map{ [it.simpleName, it] }.groupTuple().join(pesto_ri)
+        calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().join(pesto_ri)
     )
     calculateMaxPeak(
-        pesto_info.flatten().map{ [it.simpleName, it] }.groupTuple()
+        calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple()
     )
 }

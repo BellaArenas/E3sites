@@ -104,16 +104,36 @@ for sf in site_map_fs:
     records =[]
 
     for pf in pesto_fs:
+        print(pf)
         frame_id = int(pf.split("_")[1])
         p_mol = parsePDB(pf)
+
+        # in rare cases, atoms are deprecated in the frame pdb files extracted from Schrodinger, seems to associate with His
+        # thus, we only select residues where the number of backbone items are identical; otherwise, alignment will throw an error
+        # ref_bb_atom_counts = np.unique(refmol.select("heavy and backbone and icode _").getResnums(), return_counts=True)
+        # p_bb_atom_counts = np.unique(p_mol.select("heavy and backbone and icode _").getResnums(), return_counts=True)
+        # ref_bb_res_ok = ref_bb_atom_counts[0][np.where(ref_bb_atom_counts[1]==4)[0]]
+        # p_bb_res_ok = p_bb_atom_counts[0][np.where(p_bb_atom_counts[1]==4)[0]]
+        # used_residues = np.intersect1d(ref_bb_res_ok, p_bb_res_ok).astype(str)
+
+        # two solutions, time almost equal. The below one may be more readable
+        used_residues = []
+        for r in site_residues:
+            if p_mol.select(f"heavy and backbone and icode _ and resnum {r}").numAtoms() != 4:
+                continue
+            elif refmol.select(f"heavy and backbone and icode _ and resnum {r}").numAtoms() != 4:
+                continue
+            else:
+                used_residues.append(r)
+                
         trans = calcTransformation(
-            p_mol.select("heavy and backbone and resnum " + " ".join(site_residues) + " and icode _"), # hopefully there is no caps
-            refmol.select("heavy and backbone and resnum " + " ".join(site_residues))
+            p_mol.select("heavy and backbone and resnum " + " ".join(used_residues) + " and icode _"), # hopefully there is no caps
+            refmol.select("heavy and backbone and resnum " + " ".join(used_residues))
         )
         p_mol1 = applyTransformation(trans, p_mol)
         rmsd = calcRMSD(
-            p_mol1.select("heavy and backbone resnum " + " ".join(site_residues) + " and icode _"),
-            refmol.select("heavy and backbone resnum " + " ".join(site_residues))
+            p_mol1.select("heavy and backbone resnum " + " ".join(used_residues) + " and icode _"),
+            refmol.select("heavy and backbone resnum " + " ".join(used_residues))
         )
         # calculate pesto score with the transformed structure
         pesto_score = sitePestoScore(site_coords, p_mol1)

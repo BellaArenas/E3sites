@@ -198,11 +198,8 @@ workflow {
         .set{ calc_inputs }
 
     calcSitePestoScore(calc_inputs)
+    calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().set{ pesto_profile }
     
-    calculateMode(
-        calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().join(pesto_ri)
-    )
-    calculateMaxPeak(
-        calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple()
-    )
+    calculateMode(pesto_profile.join(pesto_ri))
+    calculateMaxPeak(pesto_profile)
 }

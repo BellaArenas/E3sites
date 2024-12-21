@@ -127,7 +127,7 @@ for sf in site_map_fs:
     records =[]
 
     for pf in pesto_fs:
-        print(pf)
+        # print(pf)
         frame_id = int(pf.split("_")[1])
         real_frame_id = frame_id * subsampling
         p_mol = parsePDB(pf)

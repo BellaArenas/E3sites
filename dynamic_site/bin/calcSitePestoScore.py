@@ -86,43 +86,71 @@ def sitePestoScore(arr, mol, dist1_SiteCA = 15.0, dist2_SiteCA=35.0, maxDist_CAC
 ref_f = glob.glob("AF*_pesto.pdb")
 assert len(ref_f) == 1
 ref_f = ref_f[0]
+refmol = parsePDB(ref_f)
 
-site_map_fs =  sorted(glob.glob("*_volpts.pdb"))
+site_map_fs =  sorted(glob.glob("*_volpts.pdb")) # note, in the latest pipeline, only one volpts file is received
 pesto_fs = sorted(glob.glob("*_i0_reindex.pdb"))
 domain_id = pesto_fs[0].split('.')[0]
 
-refmol = parsePDB(ref_f)
+f_info = domain_id + ".info.csv"
+df_info = pd.read_csv(f_info)
+subsampling = int(df_info.shape[0]/len(pesto_fs)) # if the result is 4, then pesto was calculated for every 4 frame. 
 
 for sf in site_map_fs:
     site_id = sf.split("_")[-2]
+    print(site_id)
     site_coords = readSiteMapPointCloud(parsePDB(sf))
 
     site_residues = getSiteResidues(site_coords, refmol)
     site_residues = list(map(str, site_residues))
     # print(" ".join(site_residues))
     # align according to site residues
+
+    # in rare cases, atoms are deprecated in the frame pdb files extracted from Schrodinger, seems to associate with His
+    # thus, we only select residues where the number of backbone items are identical; otherwise, alignment will throw an error
+    # ref_bb_atom_counts = np.unique(refmol.select("heavy and backbone and icode _").getResnums(), return_counts=True)
+    # p_bb_atom_counts = np.unique(p_mol.select("heavy and backbone and icode _").getResnums(), return_counts=True)
+    # ref_bb_res_ok = ref_bb_atom_counts[0][np.where(ref_bb_atom_counts[1]==4)[0]]
+    # p_bb_res_ok = p_bb_atom_counts[0][np.where(p_bb_atom_counts[1]==4)[0]]
+    # used_residues = np.intersect1d(ref_bb_res_ok, p_bb_res_ok).astype(str)
+
+    p_mol = parsePDB(pesto_fs[0])
+    used_residues = []
+    for r in site_residues:
+        if p_mol.select(f"heavy and backbone and icode _ and resnum {r}").numAtoms() != 4:
+            continue
+        elif refmol.select(f"heavy and backbone and icode _ and resnum {r}").numAtoms() != 4:
+            continue
+        else:
+            used_residues.append(r)
+    used_residues = " ".join(used_residues)
     records =[]
 
     for pf in pesto_fs:
+        # print(pf)
         frame_id = int(pf.split("_")[1])
+        real_frame_id = frame_id * subsampling
         p_mol = parsePDB(pf)
+
         trans = calcTransformation(
-            p_mol.select("heavy and backbone and resnum " + " ".join(site_residues) + " and icode _"), # hopefully there is no caps
-            refmol.select("heavy and backbone and resnum " + " ".join(site_residues))
+            p_mol.select("heavy and backbone and resnum " + used_residues + " and icode _"), # hopefully there is no caps
+            refmol.select("heavy and backbone and resnum " + used_residues)
         )
         p_mol1 = applyTransformation(trans, p_mol)
         rmsd = calcRMSD(
-            p_mol1.select("heavy and resnum " + " ".join(site_residues) + " and icode _"),
-            refmol.select("heavy and resnum " + " ".join(site_residues))
+            p_mol1.select("heavy and backbone resnum " + used_residues + " and icode _"),
+            refmol.select("heavy and backbone resnum " + used_residues)
         )
         # calculate pesto score with the transformed structure
         pesto_score = sitePestoScore(site_coords, p_mol1)
-        records.append([frame_id, pesto_score, rmsd, pf])
+        records.append([real_frame_id, frame_id, pesto_score, rmsd, pf])
 
-    df_out = pd.DataFrame(records, columns=["frame_id", "pesto_score", "site_rmsd", "file"])
+    df_out = pd.DataFrame(records, columns=["real_frame_id", "frame_id", "pesto_score", "site_rmsd", "file"])
     df_out.sort_values("frame_id", inplace=True)
     df_out["pesto_score"] = round(df_out["pesto_score"], 2)
     df_out["site_rmsd"] = round(df_out["site_rmsd"], 2)
+
+    df_out = df_out.merge(df_info, left_on="real_frame_id", right_on="Frame")
     outf = f"{domain_id}.{site_id}.pesto.tsv"
     df_out.to_csv(outf, index=False, sep="\t")
 

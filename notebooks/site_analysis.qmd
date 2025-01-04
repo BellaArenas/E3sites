@@ -1,6 +1,6 @@
 ---
 format: 
-  gfm: 
+  gfm:
     toc: true
 ---
 
@@ -32,7 +32,6 @@ names(df_pos_site_internal) = c("symbol", "uniprot", "domain_id", "site_id")
 df_pos_site_internal$source = "curated"
 sprintf("Loaded %d curated positive sites", nrow(df_pos_site_internal))
 ```
-
 
 ```{r}
 df_e3_site <- read_tsv("inputs/e3site_features.tsv") %>%
@@ -97,7 +96,7 @@ n_site_internal = df_pos_site_internal %>% nrow()
 sprintf("Found %d liganded sites from %d ligases, %d sites from internal curation", n_site, n_ligase, n_site_internal)
 ```
 
-The internally curated ones may be of higher quality. For example, CRBN 1_4 and 1_14 is quite close to but not overlap very well with the ligand in a few structures. The automatic classifier may be too permissive and has a few positives. 
+The internally curated ones may be of higher quality. For example, CRBN 1_4 and 1_14 is quite close to but not overlap very well with the ligand in a few structures. The automatic classifier may be too permissive and has a few positives.
 
 For now, the automatic definition has other caveats such as not able to determine sites bound by peptide ligands. Only small molecule ligands are considered for now. Also, the statistics will certainly change if considering the new updates in the PDB.
 
@@ -256,7 +255,6 @@ legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD sc
        col = c("magenta", "forestgreen", "blue"), lty = 2)
 ```
 
-
 ## Control on volumes
 
 It may be possible the AUC favors metrics that are correlated with volumes, because the negative data contains a lot of sites with small volumes. It is worth checking if the ranking of the metrics is consistent when we only consider the sites whose volumes are above a certain threshold.
@@ -339,10 +337,12 @@ p
 
 Both metrics believe CRBN is better than DCAF15. The correlation between the two metrics is not very strong, so it is possible that the two metrics are capturing different aspects of the binding sites.
 
-SiteScore does not like VHL (how is the binary affinity of the VHL ligands?). MxMD score does not think FEM1C and ZYG11B are very promising, which could be wrong. 
+SiteScore does not like VHL (how is the binary affinity of the VHL ligands?). MxMD score does not think FEM1C and ZYG11B are very promising, which could be wrong.
 
 ## Summary
 
-Overall, it seems the SiteScore is still a good metric to represent the ligandability of the binding sites. Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites. The correlation between SiteScore and MxMD score is not very strong, so it is possible that the two metrics are capturing different aspects of the binding sites. MxMD score performs slightly better than SiteScore according to AUROC, but the difference is not very significant.
+-   It seems the SiteScore is still a good metric to represent the ligandability of the binding sites.
+-   MxMD score performs slightly better than SiteScore according to AUROC, but the difference does not seem significant.
+-   Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites.
 
-It is worth to point out the SiteScore values are based on the volumetric constraints determined by MxMD results. In the past we have shown simply running SiteMap on static structures would not give very good results - known by many computational chemists - that is, sites are often in weird shapes and the maximum number of sites in a structure needs to be set arbitrarily, which is not correct.
+> It is worth to note the SiteScore values are based on the volumetric constraints determined by MxMD results. In the past we have shown that simply running SiteMap on static structures would not get very good results - known by many computational chemists - that is, sites are often in weird shapes, and the maximum number of sites in a structure needs to be set arbitrarily, which is often not correct.

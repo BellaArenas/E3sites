@@ -1,7 +1,9 @@
 ---
 format: 
-  gfm:
+  html:
     toc: true
+    code-fold: show
+    code-tools: true
 ---
 
 # Analyze ligandability metrics for ranking sites

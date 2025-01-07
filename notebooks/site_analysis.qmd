@@ -266,8 +266,8 @@ df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "vol
 
 df_e3_site_v = df_e3_site %>% 
   filter(
-    ( volume >= min(df_score_curate$volume) ) &
-    ( mxmd_volume >= min(df_score_curate$mxmd_volume) )
+    ( volume >= 2* min(df_score_curate$volume) ) &
+    ( mxmd_volume >= 2* min(df_score_curate$mxmd_volume) )
   )
 sprintf("Number of sites after filtering: %d", nrow(df_e3_site_v))
 ```

@@ -1,3 +1,5 @@
+#!/usr/bin/python3
+
 import os, sys, argparse, json
 import numpy as np
 import pandas as pd
@@ -67,17 +69,15 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--sitemap', required=True)
-    parser.add_argument('--model', required=True)
+    parser.add_argument('--uniprot', required=True)
     parser.add_argument('--tmfiles', nargs='+')
     parser.add_argument('--tm_cut', type=float, default=0.8)
-    parser.add_argument('--pdb_path', default="/home/fzheng/work/PDB/processed/pdb_single_chain")
-    parser.add_argument('--ligand_info_path', default="/home/fzheng/work/PDB/processed/mmCIF_derived")
     args = parser.parse_args()
     
     df_site = pd.read_csv(args.sitemap, sep='\t')
     for c in ['X', 'Y', 'Z', 'Uniprot']:
         assert c in df_site.columns.tolist()
-    df_site = df_site[df_site['Model ID']=='AF_' + args.model] 
+    df_site = df_site[df_site['Model ID']=='AF_' + args.uniprot + "_F1"] 
     
     if df_site.shape[0] == 0:
         exit()
@@ -89,7 +89,7 @@ if __name__ == '__main__':
         hotspot_id.append(row['Hotspot'])
     
     
-    outf = f'transformed_points_{args.model}.tsv'
+    outf = f'transformed_points_{args.uniprot}.tsv'
     
     fs_tm = sorted([f for f in args.tmfiles if f.endswith('TMalign.txt')])
     fs_mat = sorted([f for f in args.tmfiles if f.endswith('matrix.txt')])
@@ -123,7 +123,7 @@ if __name__ == '__main__':
             V[0] = t[0] + v[0]*u[0,0] + v[1]*u[0,1] + v[2]*u[0,2]
             V[1] = t[1] + v[0]*u[1,0] + v[1]*u[1,1] + v[2]*u[1,2]
             V[2] = t[2] + v[0]*u[2,0] + v[1]*u[2,1] + v[2]*u[2,2]
-            records.append([args.model, uid, hotspot, pdb_chain, V[0], V[1], V[2]])
+            records.append([args.uniprot, uid, hotspot, pdb_chain, V[0], V[1], V[2]])
         
     
     df_out = pd.DataFrame.from_records(records,
@@ -133,7 +133,7 @@ if __name__ == '__main__':
     pdb_chain = df_out['PDB_CHAIN'].unique()
     for x in pdb_chain:
         coords = np.array(df_out.loc[df_out['PDB_CHAIN'] == x, ['X', 'Y', 'Z']])
-        pdb = f'{args.pdb_path}/{x[1:3]}/{x}.pdb'
+        pdb = f'{x}.pdb'
         df_out.loc[df_out['PDB_CHAIN'] == x, 'pass'] = isCoordinateInStructure(coords, pdb)
     
     # print(df_out['pass'].tolist())
@@ -145,7 +145,7 @@ if __name__ == '__main__':
     for x in pdb_chain:
         pdbid = x.split("_")[0]
         coords = np.array(df_out.loc[df_out['PDB_CHAIN'] == x, ['X', 'Y', 'Z']])
-        lig_json_file = f'{args.ligand_info_path}/{x[1:3]}/{pdbid}.ligand.json'
+        lig_json_file = f'{pdbid}.ligand.json'
         if os.path.exists(lig_json_file):
             df_out.loc[df_out['PDB_CHAIN'] == x, 'liganded'] = isCoordinateNearLigand(coords, lig_json_file)
     

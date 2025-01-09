@@ -6,6 +6,14 @@ The main script for this pipeline is `e3sites.nf`. See the [pipeline execution g
 
 > **Note** Schrodinger MxMD and SiteMap software is required upstream to this pipeline. Because of its license, it is not easy to incorporate it into an end-to-end pipeline. There are several scripts related to that under `./utils`. More in the [SiteMap](#SiteMap) section below.
 
+## TODO
+
+The `main.nf` pipeline needs to be refactored to adopt the best practices of Seqera platform. The instructions below is about to change pretty soon.
+
+## Subroutines
+
+- `dynamic_site`: Use the existing MxMD and site-identification results, and calculate PeSTo PPI score for each site in a dynamic/statistical manner. The outcome is a more robust PPI potential evaluation than simply using a static structure. See details [here](dynamic_site/README.md).
+
 ## Setup
 
 ### Docker
@@ -22,20 +30,20 @@ Or, use `build/Dockerfile` to build the image.
 
 ## Input/Parameters
 
-Prepare the inputs; all the inputs are listed in the params section of the main script, `e3sites.nf`
+Prepare the inputs; all the inputs are listed in the params section of the main script, `main.nf`
 
 -   Pipeline specific inputs. Copy them into the `inputs` folder of this repo:
     -   `aws s3 sync s3://neomorph-static/App_IO/input/E3sites ./inputs`
--   Other precomputed data or resources: they are labeled as "outside resource" in `e3sites.nf`. They can be found in AWS EFS. Please contact @fzheng for access.
+-   Other precomputed data or resources: they are labeled as "outside resource" in `main.nf`. They can be found in AWS EFS. Please contact @fzheng for access.
 
 ## Run
 
 ```         
 # dry-run
-nextflow run e3sites.nf -preview -with-dag dag_e3sites.svg
+nextflow run main.nf -preview -with-dag dag_e3sites.svg
 
 # run
-nextflow run e3sites.nf
+nextflow run main.nf
 ```
 
 ## Update the pipeline

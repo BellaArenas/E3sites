@@ -143,6 +143,23 @@ process calculateMaxPeak {
     """
 }
 
+process aggregatePestoPeaks {
+    
+    input:
+        path allPeakFiles
+        path allNMDfiles
+
+    output:
+        path "pesto_peaks_aggregated.tsv"
+
+    publishDir "${params.outdir}/${params.runname}", mode: "copy"
+
+    script:
+    """
+    aggregatePestoPeaks.py
+    """
+}
+
 // THINK: should AFensemble be included here? Maybe as a separate pipeline?
 
 workflow {
@@ -202,4 +219,6 @@ workflow {
     
     calculateMode(pesto_profile.join(pesto_ri))
     calculateMaxPeak(pesto_profile)
+
+    aggregatePestoPeaks(calculateMaxPeak.out.toSortedList(), calculateMode.out.flatten().toSortedList())
 }

@@ -24,7 +24,7 @@ for f in tsvFiles:
     # only keeps those that are the maximum peak
     df = df[df['Max_peak']]
     df['unique_id'] = df['Domain'] + '_' + df['Site'].astype(str)
-    df.drop('Max_peak', axis=1, inplace=True)
+    df.drop('Max_peak', inplace=True)
     dfs.append(df)
 
 big_df = pd.concat(dfs)

@@ -8,7 +8,7 @@ format:
 
 # Analyze ligandability metrics for ranking sites
 
-In this notebook, we will analyze some metrics for ranking sites based on their ligandability. First, we should define some sites as ligandable and non-ligandable. We will experiment a few different definitions here.
+In this notebook, we will analyze some metrics for ranking sites based on their ligandability, and choose one that differentiate ligandable sites from the non-ligandable ones. 
 
 ```{r setup, include=FALSE}
 rm(list = ls())
@@ -19,6 +19,7 @@ knitr::opts_chunk$set(message=FALSE, warning=FALSE)
 library(reticulate)
 library(tidyverse)
 library(ggplot2)
+library(ggpubr)
 library(magrittr)
 library(pROC)
 library(ggrepel)
@@ -26,7 +27,7 @@ library(ggrepel)
 
 ## Load information about sites
 
-One way to define [ligandable sites]{.underline} is to use an internal curated list, for which we have some experimental data to verify their ligandability. Another is to use all the known liganded sites in the PDB for the E3 ligases in the scope of our analysis. Now, we will load data for both of these definitions.
+First, we should define sites as ligandable and non-ligandable. One way to define [ligandable sites]{.underline} is to use an internal curated list, for which we have some experimental data to verify their ligandability. Another approach is to use all the known liganded sites in the PDB for the E3 ligases in the scope of our analysis, which we have calculated in an automated workflow. Now, we will load data for both of these definitions.
 
 ```{r}
 df_pos_site_internal <- read_csv("inputs/positive_sites_internal.csv", col_names = F)
@@ -53,7 +54,7 @@ df_e3_site %<>%
   )
 ```
 
-Each site may have multiple structures. Ideally, should only use the AF structures to ensure fair comparison between SiteMap scores and MxMD scores. However, 4 out of 14 curated sites are not represented in the AF structures - thus no SiteMap scores were recorded. Therefore we use the AF structure when possible, otherwise use the maximum value of SiteMap scores from all structures.
+Each site may have multiple structures. Ideally, we should only use the AF structures to ensure fair comparison between SiteMap scores and MxMD scores. However, a few outlier sites in the curated sets are not represented in the AF structures - thus no SiteMap scores were recorded for them. Therefore we use the AF structure when possible, otherwise use the maximum value of SiteMap scores from all structures.
 
 ```{r}
 df_e3_site$source = "PDB"
@@ -88,7 +89,7 @@ df_pos_site_extend <- df_pos_site_internal %>%
 df_pos_site_internal = df_pos_site_extend %>% filter(source == "curated")
 ```
 
-Summary statistics:
+Print some summary statistics:
 
 ```{r}
 n_ligase = df_pos_site_extend %>% distinct(symbol) %>% nrow()
@@ -98,13 +99,11 @@ n_site_internal = df_pos_site_internal %>% nrow()
 sprintf("Found %d liganded sites from %d ligases, %d sites from internal curation", n_site, n_ligase, n_site_internal)
 ```
 
-The internally curated ones may be of higher quality. For example, CRBN 1_4 and 1_14 is quite close to but not overlap very well with the ligand in a few structures. The automatic classifier may be too permissive and has a few positives.
+For now, the automatic definition has some caveats such as not able to determine sites bound by peptide ligands. Only small molecule ligands are considered for now. Also, the statistics will certainly change if we update the analysis with the latest PDB.
 
-For now, the automatic definition has other caveats such as not able to determine sites bound by peptide ligands. Only small molecule ligands are considered for now. Also, the statistics will certainly change if considering the new updates in the PDB.
+How to define a site as non-ligandable? It is more difficult than defining ligandable - we usually cannot prove that a site is really not ligandable vs. the ligand has not been discovered.
 
-How to define a site as non-ligandable? The question is more difficult, as it is hard to prove that a site is really not ligandable vs. the ligand has not been discovered.
-
-One approach is to use all the sites that are not in the positive set as the background; the other is to use all the non-positive sites drawn from the same ligases of the positive sites. The assumption of the latter is that discovering one binding site in a protein may negatively correlate with the presence of other binding sites in the same protein.
+One approach is to use all the sites that are not in the positive set as the background; the other is to use all the non-positive sites drawn from the same ligases of the positive sites. The assumption of the latter is that a protein cannot have too many good ligandable sites; discovering one binding site in a protein may reduce the likelihood that additional binding sites exist in the same protein.
 
 We use the previously loaded data frame to construct the negative set:
 
@@ -153,28 +152,15 @@ cat("No. positives/negatives in each setting:\n" ,t1, "\n", t2, "\n", t3, "\n", 
 
 ## Site-scoring metrics
 
-```{r}
-# here we define a function to calculate AUROC
-calcAUROC <- function(df, score_col, contrast_col) {
-  df <- df %>% filter(!is.na(.data[[score_col]])) %>% filter(!is.na(.data[[contrast_col]]))
-  roc_curve <- roc(df[[contrast_col]], df[[score_col]])
-  auroc_value <- auc(roc_curve)
-  return(
-    list(roc_data = roc_curve, auroc_value = auroc_value)
-  )
-}
-
-```
-
 ### SiteMap score
 
-A naive way to score sites is to use the SiteMap scores, which is calculated by the Schrodinger SiteMap program. The two main scores are "SiteScore" and "Dscore". Both are highly affected by site volumes. See details [here](https://learn.schrodinger.com/private/edu/release/2023-4/Documentation/html/sitemap/sitemap_user_manual/sitemap_methodology_evaluate_sites.htm).
+A naive scoring is to use the SiteMap scores, which is calculated by the Schrodinger SiteMap program. The two main scores are "SiteScore" and "Dscore". Both are highly affected by site volumes. See details [here](https://learn.schrodinger.com/private/edu/release/2023-4/Documentation/html/sitemap/sitemap_user_manual/sitemap_methodology_evaluate_sites.htm).
 
 ### MxMD score
 
-The MxMD score is calculated by the MxMD program; they can be found in the log files. The MxMD score can be easily normalized to remove the effect of site volumes. The normalized MxMD score is basically the same as "solvent density". See [here](https://learn.schrodinger.com/private/edu/release/2023-4/Documentation/html/mxmd/mxmd_command_reference/mxmd_analysis.html?Highlight=mxmd) for the details.
+The MxMD score is calculated by the Schrodinger MxMD program; they can be parsed from the log files generated after running the simulations. The MxMD score can be easily normalized to remove the effect of site volumes. The normalized MxMD score is basically the same as "solvent density". See [here](https://learn.schrodinger.com/private/edu/release/2023-4/Documentation/html/mxmd/mxmd_command_reference/mxmd_analysis.html?Highlight=mxmd) for the details.
 
-Now parse the MxMD scores from some precomputed data; we can calculate AUROC for both of raw and normalized MxMD scores.
+Now parse the MxMD scores from precomputed data; we can calculate AUROC for both of raw and normalized MxMD scores.
 
 ```{r}
 df_mxmd = read_tsv("inputs/mxmd_score_all.tsv") %>% 
@@ -187,69 +173,85 @@ df_e3_site$norm_mxmd_score = df_mxmd$`Norm MXMD score`[match(df_e3_site$unique_i
 df_e3_site$mxmd_volume = df_mxmd$Volume[match(df_e3_site$unique_id, df_mxmd$unique_id)]
 ```
 
-Now we calculate AUROC for all combinations of scores and positive/negative settings:
+Define some functions to be reused.
 
 ```{r}
-scores = c("SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")
-contrast = c("contrast1.curated", "contrast2.curated", "contrast1.extended", "contrast2.extended")
-grid = expand.grid(scores, contrast)
-```
+# here we define a function to calculate AUROC
+calcAUROC <- function(df, score_col, contrast_col) {
+  df <- df %>% filter(!is.na(.data[[score_col]])) %>% filter(!is.na(.data[[contrast_col]]))
+  roc_curve <- roc(df[[contrast_col]], df[[score_col]])
+  auroc_value <- auc(roc_curve)
+  return(
+    list(roc_data = roc_curve, auroc_value = auroc_value)
+  )
+}
 
-```{r}
-all_roc_data = list()
-for (i in 1:nrow(grid)) {
-  score_col = as.character(grid[i, 1])
-  contrast_col = as.character(grid[i, 2])
-  all_roc_data[[paste(score_col, contrast_col, sep=".")]] = calcAUROC(df_e3_site, score_col, contrast_col)
+plotAUC <- function(df_auroc_value) {
+  plot <- ggplot(df_auroc_value, aes(x = positive.negative, y = auroc, color = Score, group = Score)) +
+    geom_line() +
+    geom_point() +
+    labs(
+      x = "Settings of P/N",
+      y = "AUROC",
+      color = "Score"
+    ) +
+    theme_minimal()
+  return(plot)
+}
+
+build_AUC_df <- function(df_e3_site) {
+  scores = c("SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")
+  contrast = c("contrast1.curated", "contrast2.curated", "contrast1.extended", "contrast2.extended")
+  grid = expand.grid(scores, contrast)
+  
+  all_roc_data = list()
+  for (i in 1:nrow(grid)) {
+    score_col = as.character(grid[i, 1])
+    contrast_col = as.character(grid[i, 2])
+    all_roc_data[[paste(score_col, contrast_col, sep=".")]] = calcAUROC(df_e3_site, score_col, contrast_col)
+  }
+  
+  all_auroc_value = sapply(all_roc_data, function(x) x$auroc_value)
+  
+  df_auroc_value = data.frame(
+    id = names(all_auroc_value),
+    auroc = all_auroc_value
+  )
+  
+  df_auroc_value$Score = NA
+  df_auroc_value$Score[grep("SiteScore", df_auroc_value$id)] = "SiteScore"
+  df_auroc_value$Score[grep("Dscore", df_auroc_value$id)] = "Dscore"
+  df_auroc_value$Score[grep("mxmd", df_auroc_value$id)] = "MxMD score"
+  df_auroc_value$Score[grep("norm_mxmd", df_auroc_value$id)] = "Normalized MxMD score"
+  
+  df_auroc_value$Positives = "extended"
+  df_auroc_value$Negatives = "all"
+  
+  df_auroc_value$Positives[grep("curated", df_auroc_value$id)] = "curated"
+  df_auroc_value$Negatives[grep("contrast2", df_auroc_value$id)] = "same-gene"
+  
+  df_auroc_value$positive.negative = paste(df_auroc_value$Positives, df_auroc_value$Negatives, sep = "\n") 
+  return(list(all_roc_data, df_auroc_value))
 }
 ```
 
-## AUC Plot
+### Plots
 
-Now make a plot to compare the AUROC values of different scores.
+Now we calculate AUROC for all combinations of scores and positive/negative settings:
 
 ```{r}
-all_auroc_value = sapply(all_roc_data, function(x) x$auroc_value)
-df_auroc_value = data.frame(
-  id = names(all_auroc_value),
-  auroc = all_auroc_value
-)
-
-df_auroc_value$Score = NA
-df_auroc_value$Score[grep("SiteScore", df_auroc_value$id)] = "SiteScore"
-df_auroc_value$Score[grep("Dscore", df_auroc_value$id)] = "Dscore"
-df_auroc_value$Score[grep("mxmd", df_auroc_value$id)] = "MxMD score"
-df_auroc_value$Score[grep("norm_mxmd", df_auroc_value$id)] = "Normalized MxMD score"
-
-df_auroc_value$Positives = "extended"
-df_auroc_value$Negatives = "all"
-
-df_auroc_value$Positives[grep("curated", df_auroc_value$id)] = "curated"
-df_auroc_value$Negatives[grep("contrast2", df_auroc_value$id)] = "same-gene"
-
-df_auroc_value$positive.negative = paste(df_auroc_value$Positives, df_auroc_value$Negatives, sep = "\n")
+results = build_AUC_df(df_e3_site)
+plotAUC(results[[2]])
 ```
 
-```{r, fig.width=7, fig.height=4}
-plot <- ggplot(df_auroc_value, aes(x = positive.negative, y = auroc, color = Score, group = Score)) +
-  geom_line() +
-  geom_point() +
-  labs(
-    x = "Settings of P/N",
-    y = "AUROC",
-    color = "Score"
-  ) +
-  theme_minimal()
-plot
-```
-
-From the above, we can see that MxMD score may be the best score in most of the settings; however, SiteScore also has decent performance. Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites.
+From the above, we can see that MxMD score and SiteScore have decent and comparable performances. Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites.
 
 Check the shape of the AUROC curves:
 
-```{r, fig.width=6, fig.height=5}
+```{r}
+all_roc_data = results[[1]]
 plot.roc(
-  all_roc_data[["SiteScore.contrast2.curated"]]$roc_data, main = "ROC Curve with AUROC", col="magenta",
+  all_roc_data[["SiteScore.contrast2.curated"]]$roc_data, main = "AUROC (curated; same-gene)", col="magenta",
 )
 lines.roc(all_roc_data[["mxmd_score.contrast2.curated"]]$roc_data,col="forestgreen", print.auc=T)
 lines(all_roc_data[["norm_mxmd_score.contrast2.curated"]]$roc_data,col="blue")
@@ -257,94 +259,99 @@ legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD sc
        col = c("magenta", "forestgreen", "blue"), lty = 2)
 ```
 
+```{r}
+plot.roc(
+  all_roc_data[["SiteScore.contrast2.extended"]]$roc_data, main = "AUROC (extended; same-gene)", col="magenta",
+)
+lines.roc(all_roc_data[["mxmd_score.contrast2.extended"]]$roc_data,col="forestgreen", print.auc=T)
+lines(all_roc_data[["norm_mxmd_score.contrast2.extended"]]$roc_data,col="blue")
+legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD score"),
+       col = c("magenta", "forestgreen", "blue"), lty = 2)
+```
+
 ## Control on volumes
 
-It may be possible the AUC favors metrics that are correlated with volumes, because the negative data contains a lot of sites with small volumes. It is worth checking if the ranking of the metrics is consistent when we only consider the sites whose volumes are above a certain threshold.
+Despite weaker performance of normalized MxMD score, it may be possible the AUC simply favors metrics correlated with volumes, because the negative set contains a lot of sites with small volumes. Since it is easy to remove small sites from the data, it is worth checking how the metrics perform when we only consider the sites whose volumes are above a certain threshold.
 
-First, figure out the volumes of positive sites:
+We remove sites whose volumes are in the lower half from both SiteMap and MxMD. Note it also remove a few sites from the positive set.
 
 ```{r}
+cutoff = 0.5
 df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
 
+# since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
 df_e3_site_v = df_e3_site %>% 
   filter(
-    ( volume >= 2* min(df_score_curate$volume) ) &
-    ( mxmd_volume >= 2* min(df_score_curate$mxmd_volume) )
+    ( volume > quantile(volume, cutoff, na.rm=T) )  & (mxmd_volume > quantile(mxmd_volume, cutoff, na.rm=T)) 
   )
-sprintf("Number of sites after filtering: %d", nrow(df_e3_site_v))
+sprintf("Number of sites after filtering 50 pct: %d", nrow(df_e3_site_v))
+results_50 = build_AUC_df(df_e3_site_v)
+
 ```
 
 ```{r}
+cutoff = 0.6
+df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
 
-all_roc_data_v = list()
-for (i in 1:nrow(grid)) {
-  score_col = as.character(grid[i, 1])
-  contrast_col = as.character(grid[i, 2])
-  all_roc_data_v[[paste(score_col, contrast_col, sep=".")]] = calcAUROC(df_e3_site_v, score_col, contrast_col)
-}
+# since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
+df_e3_site_v = df_e3_site %>% 
+  filter(
+    ( volume > quantile(volume, cutoff, na.rm=T) )  & (mxmd_volume > quantile(mxmd_volume, cutoff, na.rm=T)) 
+  )
+sprintf("Number of sites after filtering 60 pct: %d", nrow(df_e3_site_v))
+results_60 = build_AUC_df(df_e3_site_v)
+
 ```
 
 ```{r}
-all_auroc_value = sapply(all_roc_data_v, function(x) x$auroc_value)
-df_auroc_value = data.frame(
-  id = names(all_auroc_value),
-  auroc = all_auroc_value
+plotAUC(results_50[[2]]) + ggtitle("50% volume cutoff")
+```
+
+```{r}
+plotAUC(results_60[[2]]) + ggtitle("60% volume cutoff")
+```
+
+Check the AUROC curve again:
+
+```{r}
+all_roc_data_v = results_60[[1]]
+plot.roc(
+  all_roc_data_v[["SiteScore.contrast1.extended"]]$roc_data, main = "AUROC (extended; all)", col="magenta",
 )
-
-df_auroc_value$Score = NA
-df_auroc_value$Score[grep("SiteScore", df_auroc_value$id)] = "SiteScore"
-df_auroc_value$Score[grep("Dscore", df_auroc_value$id)] = "Dscore"
-df_auroc_value$Score[grep("mxmd", df_auroc_value$id)] = "MxMD score"
-df_auroc_value$Score[grep("norm_mxmd", df_auroc_value$id)] = "Normalized MxMD score"
-
-df_auroc_value$Positives = "extended"
-df_auroc_value$Negatives = "all"
-
-df_auroc_value$Positives[grep("curated", df_auroc_value$id)] = "curated"
-df_auroc_value$Negatives[grep("contrast2", df_auroc_value$id)] = "same-gene"
-
-df_auroc_value$positive.negative = paste(df_auroc_value$Positives, df_auroc_value$Negatives, sep = "\n")
+lines.roc(all_roc_data_v[["mxmd_score.contrast1.extended"]]$roc_data,col="forestgreen", print.auc=T)
+lines(all_roc_data_v[["norm_mxmd_score.contrast1.extended"]]$roc_data,col="blue")
+legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD score"),
+       col = c("magenta", "forestgreen", "blue"), lty = 2)
 ```
 
-```{r, fig.width=7, fig.height=4}
-plot <- ggplot(df_auroc_value, aes(x = positive.negative, y = auroc, color = Score, group = Score)) +
-  geom_line() +
-  geom_point() +
-  labs(
-    x = "Settings of P/N",
-    y = "AUROC",
-    color = "Score"
-  ) +
-  theme_minimal()
-plot
-```
-
-Normalized MxMD score (solvent density) still does not look good.
+In a setting when the volume is controlled, normalized MxMD score seems to be stronger.
 
 ## Individual data points
 
 Now, make plots to show values for individual scores for the curated positive examples, to look for tie-breakers (e.g. folks may favor a metric that prefer CRBN to DCAF15).
 
-```{r, fig.width=6, fig.height=4}
-p <- ggplot(df_score_curate, aes(x = mxmd_score, y = SiteScore)) +
+```{r}
+p <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = mxmd_score)) +
   geom_point() +
     geom_smooth(method = "lm", se = F, color = "grey", linetype = "dashed") +
   geom_text_repel(aes(label = unique_id)) +
   labs(
-    x = "MxMD score",
-    y = "SiteScore"
+    y = "Norm. MxMD score",
+    x = "MxMD score"
   ) + theme_bw()
-p
+p1 <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = SiteScore)) +
+  geom_point() +
+    geom_smooth(method = "lm", se = F, color = "grey", linetype = "dashed") +
+  geom_text_repel(aes(label = unique_id)) +
+  labs(
+    y = "Norm. MxMD score",
+    x = "SiteScore"
+  ) + theme_bw()
+ggarrange(p, p1, ncol = 2)
 ```
 
-Both metrics believe CRBN is better than DCAF15. The correlation between the two metrics is not very strong, so it is possible that the two metrics are capturing different aspects of the binding sites.
-
-SiteScore does not like VHL (how is the binary affinity of the VHL ligands?). MxMD score does not think FEM1C and ZYG11B are very promising, which could be wrong.
+All metrics ranked CRBN better than DCAF15. In SiteScore, it seems there are too many things above CRBN.
 
 ## Summary
 
--   It seems the SiteScore is still a good metric to represent the ligandability of the binding sites.
--   MxMD score performs slightly better than SiteScore according to AUROC, but the difference does not seem significant.
--   Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites.
-
-> It is worth to note the SiteScore values are based on the volumetric constraints determined by MxMD results. In the past we have shown that simply running SiteMap on static structures would not get very good results - known by many computational chemists - that is, sites are often in weird shapes, and the maximum number of sites in a structure needs to be set arbitrarily, which is often not correct.
+The analysis suggests that first filtering by a threshold of site volume, then using normalized MxMD score (solvent density) for ranking may be a reasonable approach to model site ligandability.

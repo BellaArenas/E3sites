@@ -1,3 +1,5 @@
+#!/usr/bin/python3
+
 import argparse
 import numpy as np
 import pandas as pd
@@ -58,7 +60,7 @@ if __name__ == '__main__':
 
     df_struct.loc[ (~df_struct['Model'].isin(df_pdb_attempted['PDB_CHAIN'])) & (df_struct['Source DB'] == 'PDB'), 'No. sites'] = 'No data'
 
-    df_struct.sort_values(['Source DB', 'No. sites', 'Model ID'], # AF model will be on the top
+    df_struct.sort_values(['Source DB', 'No. sites', 'Model'], # AF model will be on the top
                             ascending=[True, False, True], inplace=True)
     df_struct = df_struct[(df_struct['No. sites'] != "No data") ]
 
@@ -73,8 +75,9 @@ if __name__ == '__main__':
 
     df_gene['showcase'] = (df_gene['Symbol'].isin(['CRBN', 'DCAF15', 'VHL']))
     
-    # TODO: Now what's the reasonable way to rank them?
-    df_gene.sort_values(['showcase', 'Ubihub score', 'No. structures'], ascending=[False, True, False, False], inplace=True)
+    # create a gene score with the "composite score" in the site table
+
+    df_gene.sort_values(['showcase', 'Ubihub score', 'E3_subfamily', 'Symbol'], ascending=[False, False, True, True], inplace=True)
     df_gene.reset_index(inplace=True, drop=True)
     df_gene.drop(['showcase'], axis=1, inplace=True)
     df_gene.to_csv('e3site_genes.tsv', sep='\t', index=False)

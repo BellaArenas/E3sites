@@ -13,6 +13,8 @@ params.structDir = "$baseDir/inputs/structs/"
 params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" // catalog of PDB files profiled in this analysis
 params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
 params.conservation = "$baseDir/inputs/ligase_conservation.tsv"
+params.pestoDynamicTable = "$baseDir/inputs/pesto_peaks_aggregated.tsv"
+params.mxmdScoreTable = "$baseDir/inputs/mxmd_score_aggregated.tsv"
 
 // outside resource
 params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
@@ -43,7 +45,7 @@ process addPotentialToPdb {
      
     script:
     """
-    python3 /home/fzheng/scripts/addPotentialToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath --pesto_path $pestoAFPath $pestoPDBPath
+    addPotentialToPdb.py --model $model --original $structAFfull $structPDB --masif_path $masifPath --pesto_path $pestoAFPath $pestoPDBPath
     """
 }
 
@@ -63,7 +65,7 @@ process addVolptsToPdb {
     script:
 
     """
-    python3 /home/fzheng/scripts/addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
+    addVolptsToPdb.py --model $model --struct $allstruct --table $sitemapTable
     """
 }
 
@@ -81,7 +83,7 @@ process generateGeometricFeatures {
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/scripts/generateGeometricFeatures.py --model $model --annot $domainTable --masif_path $masifPath
+    generateGeometricFeatures.py --model $model --annot $domainTable --masif_path $masifPath
     """
     
 }
@@ -123,31 +125,56 @@ process concat_geo_features {
     """
 }
 
-
-process makeDisplayTables {
+process makeGeneStructureTable {
 
     input:
-        path sitemapTable
-        path geometricTable
         path E3uniprotTable
         path structAvailTable
+        path sitemapTable
         path domainTable
-        path domainDefTable
-        path mxmdAttempt
+        path mxmdAttempted
         path PDBtransferTable
-        
-    output:
-        path('*.tsv')
 
-    publishDir "$launchDir", mode: 'copy'
+    output:
+        path("*.tsv")
+
+    publishDir "$launchDir", mode: "copy"
+
     script:
-    
     """
-    python3 /home/fzheng/scripts/makeDisplayTables.py --uniprot $E3uniprotTable --savail $structAvailTable --dom $domainTable --domdef $domainDefTable --sm $sitemapTable --geo $geometricTable --md_attempt $mxmdAttempt --pdb_attempt $PDBtransferTable
+    makeGeneStructureTable.py \
+        --uniprot $E3uniprotTable --savail $structAvailTable \
+        --sm $sitemapTable --dom $domainTable \
+        --md_attempt $mxmdAttempted --pdb_attempt $PDBtransferTable
     """
-    
 }
 
+process makeSiteTable {
+
+    input:
+        path E3uniprotTable
+        path structAvailTable
+        path sitemapTable
+        path geometricTable
+        path domainDefTable
+        path PDBtransferTable
+        path pestoDynamicTable
+        path mxmdScoreTable
+
+    output:
+        path "e3site_features.tsv"
+
+    publishDir "$launchDir", mode: "copy"
+
+    script:
+    """
+    makeSiteTable.py \
+        --uniprot $E3uniprotTable --savail $structAvailTable --sm $sitemapTable \
+        --geo $geometricTable --domdef $domainDefTable --pdb_attempt $PDBtransferTable \
+        --pesto_dynamic $pestoDynamicTable --mxmd_score $mxmdScoreTable
+    """
+
+}
 
 process conservationPerStructure {
     
@@ -162,7 +189,7 @@ process conservationPerStructure {
     publishDir "$launchDir", mode: 'copy'
     
     """
-    python3 /home/fzheng/scripts/conservationPerStructure.py --df e3site_structures.tsv --conservation $conservationFile --sift $siftTable
+    conservationPerStructure.py --df e3site_structures.tsv --conservation $conservationFile --sift $siftTable
     """
 
 }
@@ -172,7 +199,7 @@ process makePymolSession {
     
     input:
         path structFile
-        path tsvFiles
+        path siteTable
         val pymolPath
         
     output:
@@ -181,11 +208,12 @@ process makePymolSession {
         
     publishDir "$launchDir/structs/$model", mode: 'copy'
     
+    // TODO: how to write shebang for session_2
     script:
     model = structFile.simpleName
     """
-    python3 /home/fzheng/scripts/makePymolSession_1.py --pdb $structFile --df e3site_features.tsv
-    ${pymolPath} -cq /home/fzheng/scripts/makePymolSession_2.py -- params.json
+    makePymolSession_1.py --pdb $structFile --df $siteTable
+    ${pymolPath} -cq makePymolSession_2.py -- params.json
     """
     
 }
@@ -226,7 +254,26 @@ workflow {
     generateGeometricFeatures(processedSitemap.struct, params.domainTable, params.masifPath) // require local
     concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
-    makeDisplayTables(concat_sitemap_table.out, concat_geo_features.out, params.E3uniprotTable, params.structAvailTable, params.domainTable, params.domainDefTable, params.mxmdAttempted, params.PDBtransferTable)
-    conservationPerStructure(makeDisplayTables.out, params.siftTable, params.conservation)
-    makePymolSession(processedSitemap.struct, makeDisplayTables.out, params.pymolPath)
+    makeSiteTable(
+        params.E3uniprotTable,
+        params.structAvailTable,
+        concat_sitemap_table.out,
+        concat_geo_features.out, 
+        params.domainDefTable,
+        params.PDBtransferTable,
+        params.pestoDynamicTable,
+        params.mxmdScoreTable
+    )
+
+    makeGeneStructureTable(
+        params.E3uniprotTable,
+        params.structAvailTable,
+        makeSiteTable.out,
+        params.domainTable,
+        params.mxmdAttempted, 
+        params.PDBtransferTable
+    )
+
+    conservationPerStructure(makeGeneStructureTable.out, params.siftTable, params.conservation)
+    makePymolSession(processedSitemap.struct, makeSiteTable.out, params.pymolPath)
 }

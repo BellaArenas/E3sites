@@ -1,3 +1,5 @@
+#!/usr/bin/python3
+
 import argparse
 import numpy as np
 import pandas as pd
@@ -41,6 +43,7 @@ if __name__ == '__main__':
     
     df_sm = pd.read_csv(args.sm, sep='\t')
     df_sm['Site ID'] = np.array(df_sm['Model ID'] + '_' + df_sm['Hotspot Index'].astype(str))
+    df_sm['Symbol'] = np.array([dict_uid_2_symbol[uid] if uid in dict_uid_2_symbol else None for uid in df_sm['Uniprot'].tolist()])
 
     df_domdef = pd.read_csv(args.domdef, sep='\t')
     
@@ -101,28 +104,29 @@ if __name__ == '__main__':
     df_sm['Site ID'] = np.array(df_sm['Uniprot'] + '-' + df_sm['Hotspot'].astype(str))
 
     if args.pesto_dynamic != None:
-        df_pesto_dy = pd.read_csv(args.pesto_dynamic, sep="\t", index_col="Site ID")
-        pesto_dict = ( df_pesto_dy['Mean'].to_dict(), df_pesto_dy['Weight'].to_dict() )
-        for i, c in enumerate(['Pesto PPI score (dynamic)', 'Pesto state prob.']):
-            df_sm[c] = df_sm.apply(lambda r: pesto_dict[i][r['Site ID']], axis=1)
+        df_pesto_dy = pd.read_csv(args.pesto_dynamic, sep="\t", index_col="unique_id")
+        pesto_dict = ( df_pesto_dy['Mean'].to_dict(), df_pesto_dy['Weight'].to_dict(), df_pesto_dy['Explainability'] )
+        for i, c in enumerate(['Pesto PPI score (dynamic)', 'Pesto state prob.', 'Pesto explainability']):
+            df_sm[c] = np.array([ pesto_dict[i][s] if s in pesto_dict[i] else None for s in df_sm['Site ID'].tolist() ])
+
 
     if args.mxmd_score != None:
         df_mxmd = pd.read_csv(args.mxmd_score, sep="\t", index_col="unique_id")
         mxmd_dict = ( df_mxmd['Norm MXMD score'].to_dict(), df_mxmd["MXMD score"].to_dict(), df_mxmd['Volume'].to_dict() )
         for i, c in enumerate(["Norm. MxMD score", "MxMD score", "MxMD volume"]):
-            df_sm[c] = df_sm.apply(lambda r : mxmd_dict[i][r['Site ID']], axis=1)
+            df_sm[c] = np.array([ mxmd_dict[i][s] if s in mxmd_dict[i] else None for s in df_sm['Site ID'].tolist() ])
 
     # sort this
     df_sm.sort_values(["Uniprot", "Model ID", "Hotspot"], inplace=True)
     df_sm['Source'] = 'PDB'
-    df_sm.loc[df_sm.str.startswith('AF'), 'Source'] = 'AF'
-
-    # merge with new analysis; dynamic Pesto PPI score and the mxmd ligandability score
+    df_sm.loc[df_sm['Model ID'].str.startswith('AF'), 'Source'] = 'AF'
 
     feature_cols = [
-      'Model ID', 'Tier', 'Source', # Source indicate AF vs. PDB
+      'Model ID', 'Symbol', 'Uniprot', 'Source', # Source indicate AF vs. PDB
       'Hotspot Index', 'Hotspot', # Hotspot index only covers those kept in SiteMap (sorted by volume); hotspot is the unique ID inherited from MxMD
-      'Pesto PPI score', 'Pesto PPI score (dynamic)', 'Pesto state prob.', 'Masif support',
+      'Domain_flag',
+    #   'Composite score', # Composite score may be hidden in portal
+      'Pesto PPI score', 'Pesto PPI score (dynamic)', 'Pesto state prob.', 'Pesto explainability', 'Masif support',
       'Norm. MxMD score', 'MxMD score', "MxMD volume",
       'Has aromatic cage', 'Aromatic cage residues', 
       'Known ligand', "Liganded (related structures)", "Liganded (this structure)",

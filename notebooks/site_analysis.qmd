@@ -135,6 +135,9 @@ df_e3_site$contrast2.extended[
   (df_e3_site$symbol %in% df_pos_site_extend$symbol) &
   (! df_e3_site$unique_id %in% df_pos_site_extend$unique_id) 
   ] = 0
+
+df_e3_site %<>% 
+  filter(!is.na(SiteScore))
 ```
 
 For clarity, here we print the number of positives and negatives in each contrast:
@@ -276,8 +279,12 @@ Despite weaker performance of normalized MxMD score, it may be possible the AUC 
 We remove sites whose volumes are in the lower half from both SiteMap and MxMD. Note it also remove a few sites from the positive set.
 
 ```{r}
-cutoff = 0.5
 df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
+```
+
+
+```{r}
+cutoff = 0.5
 
 # since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
 df_e3_site_v = df_e3_site %>% 
@@ -291,7 +298,6 @@ results_50 = build_AUC_df(df_e3_site_v)
 
 ```{r}
 cutoff = 0.6
-df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
 
 # since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
 df_e3_site_v = df_e3_site %>% 
@@ -311,7 +317,7 @@ plotAUC(results_50[[2]]) + ggtitle("50% volume cutoff")
 plotAUC(results_60[[2]]) + ggtitle("60% volume cutoff")
 ```
 
-Check the AUROC curve again:
+Check the AUROC curve again (remove 60% low volume):
 
 ```{r}
 all_roc_data_v = results_60[[1]]

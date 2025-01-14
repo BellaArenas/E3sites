@@ -1,35 +1,8 @@
 #!/usr/bin/env nextflow 
 nextflow.enable.dsl = 2
 
-// change input parameters when needed
-// require to run locally
-
-params.E3uniprotTable = "$baseDir/inputs/E3_geneinfo.tsv"
-params.domainTable = "$baseDir/inputs/UPS_struct_annot_20230420.tsv"
-params.domainDefTable = "$baseDir/inputs/domain_types_definition.csv"
-params.structAvailTable = "$baseDir/inputs/UPS_structure_avail_20230331.tsv"
-params.sitemapTable = "$baseDir/inputs/sitemap_hotspots.tsv"
-params.structDir = "$baseDir/inputs/structs/"
-params.PDBtransferTable = "$baseDir/inputs/transformed_points_aggregated.tsv" // catalog of PDB files profiled in this analysis
-params.mxmdAttempted = "$baseDir/inputs/MXMD_attempted.txt"
-params.conservation = "$baseDir/inputs/ligase_conservation.tsv"
-params.pestoDynamicTable = "$baseDir/inputs/pesto_peaks_aggregated.tsv"
-params.mxmdScoreTable = "$baseDir/inputs/mxmd_score_aggregated.tsv"
-
-// outside resource
-params.siftTable = "/home/fzheng/work/PDB/external/SIFTS/uniprot_segments_observed.csv"
-params.humanUniprotTable = "/home/fzheng/work/PDB/external/UniProt/uniprot-human-reviewed-sequence.tsv"
-
-params.AFpath = "/home/fzheng/work/public_data/Alphafold/homo_sapiens_v3/pdb_cif"
-params.AFdompath = "/home/fzheng/work/projects/degron_search/AF_domains_v2_cleaned/pdb"
-params.PDBpath = "/home/fzheng/work/PDB/processed/pdb_single_chain"
-
-params.masifPath = "/home/fzheng/work/projects/masif"
-params.pestoAFPath = "/home/fzheng/work/projects/pesto/human_alphafold"
-params.pestoPDBPath = "/home/fzheng/work/projects/aromatic_cage/transferPoints/pesto"
-
-params.pymolPath = "/home/fzheng/work/tools/pymol/bin/pymol"
-
+include { transfer_af2pdb } from './transfer_af2pdb.nf'
+include { runMasif; runPesto } from './ppiscore.nf'
 
 process addPotentialToPdb {
     
@@ -171,7 +144,7 @@ process makeSiteTable {
     makeSiteTable.py \
         --uniprot $E3uniprotTable --savail $structAvailTable --sm $sitemapTable \
         --geo $geometricTable --domdef $domainDefTable --pdb_attempt $PDBtransferTable \
-        --pesto_dynamic $pestoDynamicTable --mxmd_score $mxmdScoreTable
+        --pesto_md $pestoDynamicTable --mxmd_score $mxmdScoreTable
     """
 
 }
@@ -220,60 +193,83 @@ process makePymolSession {
 
 workflow {
     
-    
     // list uniprot IDs
-    // uniprotIDs = Channel.fromPath(params.E3uniprotTable).splitCsv(header: true, sep: '\t').map{ "${it.Uniprot}" }
-    
-    // site map
-    
     afIDs = Channel.fromPath(params.mxmdAttempted).splitCsv().map{ "${it[0]}" }
-    pdbIDs = Channel.fromPath(params.PDBtransferTable).splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
-    modelIDs = afIDs.concat(pdbIDs)
+
+    // get a list of PDB IDs based on transfer_af2pdb.nf
+    transfer_af2pdb()
+    transfer_af2pdb.out.set{ PDBtransferTable }
+
+
+    pdbIDs = PDBtransferTable.splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
+
+    // if any pdbIDs have no MaSIF or Pesto data, run them
+    // now do not check that AF files always exists, need to ensure manually
+
+    pdbIDs.map{ [ it, it.substring(0, 4) + it.substring(5, 6) + "_" + it.substring(5, 6)] }
+        .map{ [it[0], file("${params.masifPath}/${it[1]}/pointcloud.pdb") ] }.set{ masif_files }
+    masif_files.filter{ ! it[1].exists() }.set{ masif_files_nonexist }
+
+    pdbIDs.map{ [it, file("${params.pestoPDBPath}/${it}_i0.pdb")] }.set{ pesto_files }
+    pesto_files.filter{ ! it[1].exists() }.set{ pesto_files_nonexist }
+
+    // debug
+    // masif_files_nonexist.view()
+    // pesto_files_nonexist.view()
+
+    runMasif(
+        masif_files_nonexist.map{ file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") }
+    )
+    runPesto(
+        pesto_files_nonexist.map{ file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") }
+    )
+
+    // modelIDs = afIDs.concat(pdbIDs)
     
-    addPotentialToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath, params.pestoAFPath, params.pestoPDBPath) // also need a list of PDB
+    // addPotentialToPdb(modelIDs, params.AFpath, params.PDBpath, params.masifPath, params.pestoAFPath, params.pestoPDBPath) // also need a list of PDB
     
-    masifStruct = addPotentialToPdb.out.toSortedList().flatten() 
-    volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*/*.pdb" )
+    // masifStruct = addPotentialToPdb.out.toSortedList().flatten() 
+    // volptsStructs = Channel.fromPath( "${params.structDir}/volpts/*/*.pdb" )
     
-    allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
+    // allStructs = masifStruct.concat(volptsStructs).toSortedList().flatten().map{ [it.simpleName, it] }
      
-    addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable)
+    // addVolptsToPdb(allStructs.groupTuple(sort: true), params.sitemapTable)
     
-    addVolptsToPdb.out.toSortedList().flatten().branch {
-        struct: it.toString() =~ 'src_volpts_masif'
-        table: it.extension == 'tsv'
+    // addVolptsToPdb.out.toSortedList().flatten().branch {
+    //     struct: it.toString() =~ 'src_volpts_masif'
+    //     table: it.extension == 'tsv'
             
-    }
-    .set { processedSitemap }
+    // }
+    // .set { processedSitemap }
     
-    concat_sitemap_table(processedSitemap.table.toSortedList())
+    // concat_sitemap_table(processedSitemap.table.toSortedList())
     
     
     // put everything together
     
-    generateGeometricFeatures(processedSitemap.struct, params.domainTable, params.masifPath) // require local
-    concat_geo_features(generateGeometricFeatures.out.toSortedList())
+    // generateGeometricFeatures(processedSitemap.struct, params.domainTable, params.masifPath) // require local
+    // concat_geo_features(generateGeometricFeatures.out.toSortedList())
     
-    makeSiteTable(
-        params.E3uniprotTable,
-        params.structAvailTable,
-        concat_sitemap_table.out,
-        concat_geo_features.out, 
-        params.domainDefTable,
-        params.PDBtransferTable,
-        params.pestoDynamicTable,
-        params.mxmdScoreTable
-    )
+    // makeSiteTable(
+    //     params.E3uniprotTable,
+    //     params.structAvailTable,
+    //     concat_sitemap_table.out,
+    //     concat_geo_features.out, 
+    //     params.domainDefTable,
+    //     params.PDBtransferTable,
+    //     params.pestoDynamicTable,
+    //     params.mxmdScoreTable
+    // )
 
-    makeGeneStructureTable(
-        params.E3uniprotTable,
-        params.structAvailTable,
-        makeSiteTable.out,
-        params.domainTable,
-        params.mxmdAttempted, 
-        params.PDBtransferTable
-    )
+    // makeGeneStructureTable(
+    //     params.E3uniprotTable,
+    //     params.structAvailTable,
+    //     makeSiteTable.out,
+    //     params.domainTable,
+    //     params.mxmdAttempted, 
+    //     params.PDBtransferTable
+    // )
 
-    conservationPerStructure(makeGeneStructureTable.out, params.siftTable, params.conservation)
-    makePymolSession(processedSitemap.struct, makeSiteTable.out, params.pymolPath)
+    // conservationPerStructure(makeGeneStructureTable.out, params.siftTable, params.conservation)
+    // makePymolSession(processedSitemap.struct, makeSiteTable.out, params.pymolPath)
 }

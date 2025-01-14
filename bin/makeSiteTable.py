@@ -26,7 +26,7 @@ if __name__ == '__main__':
     parser.add_argument('--geo', required=True)
     parser.add_argument('--domdef', required=True)
     parser.add_argument('--pdb_attempt', required=True)
-    parser.add_argument('--pesto_dynamic')
+    parser.add_argument('--pesto_md')
     parser.add_argument('--mxmd_score')
     args = parser.parse_args()
     
@@ -100,13 +100,13 @@ if __name__ == '__main__':
     df_sm["Liganded (related structures)"] = df_sm.apply(lambda row: summaryKnownLigand(row["Known ligand"], pdb_chains_order), axis=1)
     df_sm["Liganded (this structure)"] = df_sm.apply(lambda row: (row["Model ID"] +':') in row["Known ligand"], axis=1) # this couldn't be true for all AF models
     
-    ### join with pesto_dynamic and mxmd_score ###
+    ### join with pesto_md and mxmd_score ###
     df_sm['Site ID'] = np.array(df_sm['Uniprot'] + '-' + df_sm['Hotspot'].astype(str))
 
-    if args.pesto_dynamic != None:
-        df_pesto_dy = pd.read_csv(args.pesto_dynamic, sep="\t", index_col="unique_id")
+    if args.pesto_md != None:
+        df_pesto_dy = pd.read_csv(args.pesto_md, sep="\t", index_col="unique_id")
         pesto_dict = ( df_pesto_dy['Mean'].to_dict(), df_pesto_dy['Weight'].to_dict(), df_pesto_dy['Explainability'] )
-        for i, c in enumerate(['Pesto PPI score (dynamic)', 'Pesto state prob.', 'Pesto explainability']):
+        for i, c in enumerate(['Pesto PPI score (MD)', 'Pesto state prob.', 'Pesto explainability']):
             df_sm[c] = np.array([ pesto_dict[i][s] if s in pesto_dict[i] else None for s in df_sm['Site ID'].tolist() ])
 
 
@@ -126,7 +126,7 @@ if __name__ == '__main__':
       'Hotspot Index', 'Hotspot', # Hotspot index only covers those kept in SiteMap (sorted by volume); hotspot is the unique ID inherited from MxMD
       'Domain_flag',
     #   'Composite score', # Composite score may be hidden in portal
-      'Pesto PPI score', 'Pesto PPI score (dynamic)', 'Pesto state prob.', 'Pesto explainability', 'Masif support',
+      'Pesto PPI score', 'Pesto PPI score (MD)', 'Pesto state prob.', 'Pesto explainability', 'Masif support',
       'Norm. MxMD score', 'MxMD score', "MxMD volume",
       'Has aromatic cage', 'Aromatic cage residues', 
       'Known ligand', "Liganded (related structures)", "Liganded (this structure)",

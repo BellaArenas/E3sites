@@ -74,7 +74,7 @@ process concat_transferred_points {
 
 
 
-workflow {
+workflow transfer_af2pdb {
     
     
     // list uniprot IDs

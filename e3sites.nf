@@ -171,7 +171,7 @@ process makeSiteTable {
     makeSiteTable.py \
         --uniprot $E3uniprotTable --savail $structAvailTable --sm $sitemapTable \
         --geo $geometricTable --domdef $domainDefTable --pdb_attempt $PDBtransferTable \
-        --pesto_dynamic $pestoDynamicTable --mxmd_score $mxmdScoreTable
+        --pesto_md $pestoDynamicTable --mxmd_score $mxmdScoreTable
     """
 
 }

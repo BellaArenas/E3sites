@@ -54,7 +54,7 @@ if __name__ == '__main__':
 
     ### add annotations (domain types; masif support); aromatic cage ###
 
-    good_dom = df_domdef[df_domdef['type']=='recetpr']['database_ID'].tolist()
+    good_dom = df_domdef[df_domdef['type']=='receptor']['database_ID'].tolist()
     bad_dom = df_domdef[df_domdef['type']=='adaptor']['database_ID'].tolist()
 
     df_geo['Domain_flag'] = None

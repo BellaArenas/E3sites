@@ -160,26 +160,42 @@ process aggregatePestoPeaks {
     """
 }
 
-// THINK: should AFensemble be included here? Maybe as a separate pipeline?
+
+
 
 workflow {
 
     // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
     lines = Channel.fromPath(params.input).splitCsv()
     
-    mxmd_files = lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }.unique().filter{ it.size() > 0 }
-    sitemap_files = lines.map{ l -> [
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}", 
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_multisim.log")
+        ] }.unique()
+        .filter{ it[1].exists() }
+        .set{ mxmd_log_files }
+    extract_mxmd_score_from_log( mxmd_log_files )
+
+    lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }
+        .unique().filter{ it.size() > 0 }
+        .set{ mxmd_files }
+
+    lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
         ] }.unique()
         .filter{ it[1].size() > 0 }
         .transpose()
         .filter{ it[1].exists() }
+        .set{ sitemap_files }
          // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
-    pesto_files = lines.map{ l -> [
+    
+    lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
-        ] }.unique().filter{ it[1].exists() }
+        ] }.unique()
+        .filter{ it[1].exists() }
+        .set{ pesto_files }
 
     // mxmd_files.view()
     // pesto_files.view()

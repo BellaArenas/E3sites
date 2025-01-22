@@ -200,7 +200,25 @@ process extract_mxmd_score_from_log {
     """
 }
 
+process concat_mxmd_score {
 
+    input:
+        path files
+
+    output:
+        path "mxmd_score_aggregated.tsv"
+
+    publishDir "${params.outdir}/${params.runname}", mode: "copy"
+
+    script:
+    """
+    lsTables=($files)
+    header=`head -n 1 \$lsTables`
+    sed -i '1d' $files
+    cat $files | sort -t\$'\t' -k1,1 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > mxmd_score_aggregated.tsv
+    """
+}
 
 workflow {
 
@@ -214,6 +232,7 @@ workflow {
         .filter{ it[1].exists() }
         .set{ mxmd_log_files }
     extract_mxmd_score_from_log( mxmd_log_files )
+    concat_mxmd_score(extract_mxmd_score_from_log.out.toSortedList())
 
     lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }
         .unique().filter{ it.size() > 0 }

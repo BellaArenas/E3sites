@@ -1,12 +1,35 @@
 #!/usr/bin/env nextflow 
 nextflow.enable.dsl = 2
 
+process mae2pdb {
+    // convert the hotspot_*.mae files 
+
+    container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
+    label 'schrodinger'
+
+    input:
+        tuple val(domain), path(mae_files)
+
+    output:
+        tuple val(domain), path("hotspot_*.pdb") // sometimes files are already there, but cannot guarantee
+    
+    publishDir "${params.mxmd_path}/${domain}/${domain}_results", mode: 'copy'
+
+    shell:
+    '''
+    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
+    '''
+
+}
+
 process cleanupTraj {
     // cleanup the trajectory files from Schrodinger MxMD
     // only keep protein atoms; subsample concatenate all trajs (different solvent, replicates) into one, and generate a dataframe to track this process
     
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
     memory '8 GB'
+    label 'schrodinger'
+
 
     input:
         tuple val(domain), path(mxmd_files)
@@ -160,6 +183,22 @@ process aggregatePestoPeaks {
     """
 }
 
+process extract_mxmd_score_from_log {
+    errorStrategy 'finish'
+
+    input:
+    tuple val(domain), path(file)
+
+    output:
+    path "*.mxmd_score.tsv"
+
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
+
+    script:
+    """
+    extract_mxmd_score_from_log.py $file
+    """
+}
 
 
 
@@ -182,14 +221,16 @@ workflow {
 
     lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
-        file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/hotspot_${l[2]}.mae")
         ] }.unique()
         .filter{ it[1].size() > 0 }
         .transpose()
         .filter{ it[1].exists() }
-        .set{ sitemap_files }
+        .set{ mxmd_hotspot_mae_files }
          // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
-    
+    mae2pdb(mxmd_hotspot_mae_files).set{ mxmd_hotspot_pdb_files }
+    // mxmd_hotspot_pdb_files.view()
+
     lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
         file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
@@ -199,10 +240,9 @@ workflow {
 
     // mxmd_files.view()
     // pesto_files.view()
-    // sitemap_files.view()
 
     mxmd_files.map{ [it[0].toString().split("/")[-3], it] }.set{ mxmd_files }
-    pesto_files.cross(sitemap_files).map{ [it[0][0], it[0][1], it[1][1]] }.set{ ref_files } // join make sure only those keys exists in both array can proceed
+    pesto_files.cross(mxmd_hotspot_pdb_files).map{ [it[0][0], it[0][1], it[1][1]] }.set{ ref_files } // join make sure only those keys exists in both array can proceed
     
     // ref_files.view()
     

@@ -184,7 +184,7 @@ process aggregatePestoPeaks {
 }
 
 process extract_mxmd_score_from_log {
-    errorStrategy 'finish'
+    // cache false
 
     input:
     tuple val(domain), path(file)

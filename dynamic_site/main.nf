@@ -278,6 +278,7 @@ workflow {
             file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
         ]
         ] }.unique()
+        .transpose().filter{ it[1].exists() }.groupTuple()
         .set{ mxmd_receptor_files }
 
     hotspotCompatibility( mxmd_hotspot_pdb_files.join(mxmd_receptor_files) )

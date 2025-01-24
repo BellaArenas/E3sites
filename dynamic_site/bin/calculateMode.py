@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# use PLS to calculate a component that explain the most of PPI score, and write a NMD file for VMD visualization
 
 import os
 import numpy as np

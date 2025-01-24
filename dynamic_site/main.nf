@@ -22,6 +22,23 @@ process mae2pdb {
 
 }
 
+process hotspotCompatibility {
+    // identify a model that is the most compatible with the solvent cluster, and carry it along to downstream analyses
+
+    
+    input:
+        tuple val(domain), path(hotspot_files), path(receptor_files)
+    
+    output:
+        tuple val(domain), path("rec_*.pdb")
+    
+    script:
+    """
+    hotspot_compatibility.py
+    """
+
+}
+
 process cleanupTraj {
     // cleanup the trajectory files from Schrodinger MxMD
     // only keep protein atoms; subsample concatenate all trajs (different solvent, replicates) into one, and generate a dataframe to track this process
@@ -247,21 +264,30 @@ workflow {
         .filter{ it[1].exists() }
         .set{ mxmd_hotspot_mae_files }
          // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
-    mae2pdb(mxmd_hotspot_mae_files).set{ mxmd_hotspot_pdb_files }
+    
+    mae2pdb(mxmd_hotspot_mae_files.groupTuple()).set{ mxmd_hotspot_pdb_files }
     // mxmd_hotspot_pdb_files.view()
 
     lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
-        file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
+        [ 
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/acetone.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/isopropanol.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
+        ]
         ] }.unique()
-        .filter{ it[1].exists() }
-        .set{ pesto_files }
+        .set{ mxmd_receptor_files }
+
+    hotspotCompatibility( mxmd_hotspot_pdb_files.join(mxmd_receptor_files) )
+
 
     // mxmd_files.view()
     // pesto_files.view()
 
     mxmd_files.map{ [it[0].toString().split("/")[-3], it] }.set{ mxmd_files }
-    pesto_files.cross(mxmd_hotspot_pdb_files).map{ [it[0][0], it[0][1], it[1][1]] }.set{ ref_files } // join make sure only those keys exists in both array can proceed
+    hotspotCompatibility.out.join(mxmd_hotspot_pdb_files)
+        .transpose() // at this moment, each element [domain, [receptor_*], [hotspot_*]]; I want to make [domain, receptor_1, hotspot_1], [domain, receptor_2, hotspot_2]; I need the reverse of groupTuple, which is transpose
+        .set{ ref_files } // join make sure only those keys exists in both array can proceed
     
     // ref_files.view()
     
@@ -287,7 +313,9 @@ workflow {
         cleanupTraj.out.info.map{ [it.simpleName, it] }
         ).cross(ref_files)
         .map{ [it[0][0], it[0][1], it[0][2], it[1][1], it[1][2] ] }
-        .set{ calc_inputs }
+        .set{ calc_inputs } // easier for one site to be one job at this step, since if one domain is one site, although there are fewer jobs, but each job takes longer, and the running time will be imbalanced 
+
+    // calc_inputs.view()
 
     calcSitePestoScore(calc_inputs)
     calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().set{ pesto_profile }

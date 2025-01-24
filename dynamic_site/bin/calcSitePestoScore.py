@@ -71,13 +71,14 @@ def sitePestoScore(arr, mol, dist1_SiteCA = 15.0, dist2_SiteCA=35.0, maxDist_CAC
     return site_pesto_score
 
   
-ref_f = glob.glob("AF*_pesto.pdb")
-assert len(ref_f) == 1
-ref_f = ref_f[0]
-refmol = parsePDB(ref_f)
+# ref_f = glob.glob("AF*_pesto.pdb")
+# assert len(ref_f) == 1
+# ref_f = ref_f[0]
+# refmol = parsePDB(ref_f)
 
 # hotspot_fs =  sorted(glob.glob("*_volpts.pdb")) # note, in the latest pipeline, only one volpts file is received
 hotspot_fs = sorted(glob.glob("hotspot_*.pdb"))
+
 pesto_fs = sorted(glob.glob("*_i0_reindex.pdb"))
 domain_id = pesto_fs[0].split('.')[0]
 
@@ -89,6 +90,8 @@ for sf in hotspot_fs:
     # site_id = sf.split("_")[-2]
     # print(site_id)
     # site_coords = readSiteMapPointCloud(parsePDB(sf))
+    ref_f = "rec_" + sf
+    refmol = parsePDB(ref_f)
 
     site_id = sf.replace(".pdb", "").split("_")[1]
     site_coords = parsePDB(sf).select('heavy').getCoords()

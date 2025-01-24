@@ -29,6 +29,13 @@ md_snapshot_files = {
     "IPA": "isopropanol.pdb",
     "PYR": "pyridine.pdb"
 }
+sol_missing = []
+for k in md_snapshot_files.keys():
+    if not os.path.exists(md_snapshot_files[k]):
+        sol_missing.append(k)
+for k in sol_missing:
+    del md_snapshot_files[k]
+
 # n_traj = 5 # shouldn't assume n_traj
 
 md_snapshot_ntraj = { k: parsePDB(v).numCoordsets() for k, v in md_snapshot_files.items() }

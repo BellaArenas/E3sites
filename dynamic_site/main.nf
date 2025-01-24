@@ -32,6 +32,8 @@ process hotspotCompatibility {
     output:
         tuple val(domain), path("rec_*.pdb")
     
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
+    
     script:
     """
     hotspot_compatibility.py

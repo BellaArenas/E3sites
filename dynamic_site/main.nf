@@ -11,7 +11,28 @@ process mae2pdb {
         tuple val(domain), path(mae_files)
 
     output:
-        tuple val(domain), path("hotspot_*.pdb") // sometimes files are already there, but cannot guarantee
+        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
+    
+    publishDir "${params.mxmd_path}/${domain}/${domain}_results", mode: 'copy'
+
+    shell:
+    '''
+    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
+    '''
+
+}
+
+process mae2pdb2 {
+    // convert the hotspot_*.mae files 
+
+    container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
+    label 'schrodinger'
+
+    input:
+        tuple val(domain), path(mae_files)
+
+    output:
+        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
     
     publishDir "${params.mxmd_path}/${domain}/${domain}_results", mode: 'copy'
 
@@ -262,13 +283,22 @@ workflow {
         file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/hotspot_${l[2]}.mae")
         ] }.unique()
         .filter{ it[1].size() > 0 }
-        .transpose()
-        .filter{ it[1].exists() }
+        .transpose().filter{ ! file(it[1].toString().replace(".mae", ".pdb")).exists() }
         .set{ mxmd_hotspot_mae_files }
          // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
     
+
     mae2pdb(mxmd_hotspot_mae_files.groupTuple()).set{ mxmd_hotspot_pdb_files }
-    // mxmd_hotspot_pdb_files.view()
+
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(), 
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/hotspot_${l[2]}.mae")
+        ] }.unique()
+        .filter{ it[1].size() > 0 }
+        .transpose().filter{ file(it[1].toString().replace(".mae", ".pdb")).exists() }
+        .set{ mxmd_hotspot_pdb_files2 }
+
+    mxmd_hotspot_pdb_files.transpose().concat(mxmd_hotspot_pdb_files2).groupTuple().set{ mxmd_hotspot_pdb_files }
 
     lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
@@ -278,9 +308,26 @@ workflow {
             file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
         ]
         ] }.unique()
-        .transpose().filter{ it[1].exists() }.groupTuple()
+        .transpose().filter{ it[1].exists() }
         .set{ mxmd_receptor_files }
+    mxmd_receptor_files.view()
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(), 
+        [ 
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/acetone.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/isopropanol.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
+        ]
+        ] }.unique()
+        .transpose().filter{ ! it[1].exists() }
+        .map{ [it[0], file("${params.mxmd_path}/${it[0]}/${it[0]}_results/${it[1].baseName}.mae") ] } // somehow the params need to be kept; "file(it[1].toString().replace())"  does not work
+        .filter{ it[1].exists() }
+        .set{ mxmd_receptor_files2 }
+    // mxmd_receptor_files2.view()
 
+    mae2pdb2(mxmd_receptor_files2.groupTuple()).set{ mxmd_receptor_files2 }
+    mxmd_receptor_files2.transpose().concat(mxmd_receptor_files).groupTuple().set{mxmd_receptor_files}
+    
     hotspotCompatibility( mxmd_hotspot_pdb_files.join(mxmd_receptor_files) )
 
 

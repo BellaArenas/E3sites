@@ -50,11 +50,6 @@
             "type": "string",
             "default": "s3://neomorph-structbioinformatics/ligase_mxmd/",
             "description": "The directory containing the MxMD results"
-        },
-        "pesto_path": {
-            "type": "string",
-            "default": "s3://neomorph-static/StructureBioinformatics/PeSTo/alphafold/",
-            "description": "The directory containing Alphafold structures. The structures here and those used in MxMD should align."
         }
     }
 }

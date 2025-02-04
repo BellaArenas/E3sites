@@ -48,19 +48,8 @@
         },
         "mxmd_path": {
             "type": "string",
-            "default": "s3://neomorph-structbioinformatics/ligase_mxmd/"
-        },
-        "sitemap_path": {
-            "type": "string",
-            "default": "s3://neomorph-static/App_IO/input/E3sites/structs/volpts/AF"
-        },
-        "pesto_path": {
-            "type": "string",
-            "default": "s3://neomorph-static/StructureBioinformatics/pesto/alphafold"
-        },
-        "tcl": {
-            "type": "string",
-            "default": "s3://neomorph-seqera/dynamic-site/clean_trj.tcl"
+            "default": "s3://neomorph-structbioinformatics/ligase_mxmd/",
+            "description": "The directory containing the MxMD results"
         }
     }
 }

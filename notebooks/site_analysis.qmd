@@ -135,6 +135,9 @@ df_e3_site$contrast2.extended[
   (df_e3_site$symbol %in% df_pos_site_extend$symbol) &
   (! df_e3_site$unique_id %in% df_pos_site_extend$unique_id) 
   ] = 0
+
+df_e3_site %<>% 
+  filter(!is.na(SiteScore))
 ```
 
 For clarity, here we print the number of positives and negatives in each contrast:
@@ -200,7 +203,7 @@ plotAUC <- function(df_auroc_value) {
 }
 
 build_AUC_df <- function(df_e3_site) {
-  scores = c("SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")
+  scores = c("SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score", "mxmd_volume", "volume")
   contrast = c("contrast1.curated", "contrast2.curated", "contrast1.extended", "contrast2.extended")
   grid = expand.grid(scores, contrast)
   
@@ -222,7 +225,9 @@ build_AUC_df <- function(df_e3_site) {
   df_auroc_value$Score[grep("SiteScore", df_auroc_value$id)] = "SiteScore"
   df_auroc_value$Score[grep("Dscore", df_auroc_value$id)] = "Dscore"
   df_auroc_value$Score[grep("mxmd", df_auroc_value$id)] = "MxMD score"
+  df_auroc_value$Score[grep("volume", df_auroc_value$id)] = "Sitemap volume"
   df_auroc_value$Score[grep("norm_mxmd", df_auroc_value$id)] = "Normalized MxMD score"
+  df_auroc_value$Score[grep("mxmd_volume", df_auroc_value$id)] = "MxMD volume"
   
   df_auroc_value$Positives = "extended"
   df_auroc_value$Negatives = "all"
@@ -276,45 +281,78 @@ Despite weaker performance of normalized MxMD score, it may be possible the AUC 
 We remove sites whose volumes are in the lower half from both SiteMap and MxMD. Note it also remove a few sites from the positive set.
 
 ```{r}
-cutoff = 0.5
 df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
+```
+
+
+```{r}
+cutoff = c(0.3, 0.4, 0.5, 0.6, 0.7)
+
+results_sitemap = list()
+for (c in cutoff) {
+  df_e3_site_v = df_e3_site %>% 
+  filter(
+    volume > quantile(volume, c, na.rm=T)
+  )
+  print(sprintf("Number of sites after filtering %d pct: %d", 100*c, nrow(df_e3_site_v)))
+  df_out = build_AUC_df(df_e3_site_v)[[2]] %>% filter(Score == "Sitemap volume")
+  df_out$Score = sprintf("Sitemap volume (del %d pct)", 100*c)
+  results_sitemap[[length(results_sitemap)+1]] = df_out
+}
+
+```
+
+```{r}
+results_sitemap2 = do.call(rbind, results_sitemap)
+plotAUC(results_sitemap2) + ggtitle("SiteMap volume as classifier after different removal of small sites")
+
+```
+```{r}
+cutoff = c(0.3, 0.4, 0.5, 0.6, 0.7)
+
+results_mxmd = list()
+for (c in cutoff) {
+  df_e3_site_v = df_e3_site %>% 
+  filter(
+    mxmd_volume > quantile(mxmd_volume, c, na.rm=T)
+  )
+  print(sprintf("Number of sites after filtering %d pct: %d", 100*c, nrow(df_e3_site_v)))
+  df_out = build_AUC_df(df_e3_site_v)[[2]] %>% filter(Score == "MxMD volume")
+  df_out$Score = sprintf("MxMD volume (del %d pct)", 100*c)
+  results_mxmd[[length(results_mxmd)+1]] = df_out
+}
+
+```
+
+```{r}
+results_mxmd2 = do.call(rbind, results_mxmd)
+plotAUC(results_mxmd2) + ggtitle("MxMD volume as classifier after different removal of small sites")
+
+```
+
+```{r}
 
 # since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
+# df_e3_site_v = df_e3_site %>% 
 df_e3_site_v = df_e3_site %>% 
   filter(
-    ( volume > quantile(volume, cutoff, na.rm=T) )  & (mxmd_volume > quantile(mxmd_volume, cutoff, na.rm=T)) 
+    (volume > 65 ) & 
+      (mxmd_volume > 5)
   )
-sprintf("Number of sites after filtering 50 pct: %d", nrow(df_e3_site_v))
-results_50 = build_AUC_df(df_e3_site_v)
+sprintf("Number of sites after filtering both volumes: %d", nrow(df_e3_site_v))
+results_small_rm = build_AUC_df(df_e3_site_v)
+# sprintf("Sitemap volume cutoff is: %.2f", quantile(df_e3_site$volume, cut, na.rm=T))
+# sprintf("MxMD volume cutoff is: %.2f", quantile(df_e3_site$mxmd_volume, cut, na.rm=T))
 
+plotAUC(results_small_rm[[2]]) + ggtitle("Removing small sites")
 ```
 
-```{r}
-cutoff = 0.6
-df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
 
-# since we want to remove the effect of volumes from both scores, we use an AND operator for the filter.
-df_e3_site_v = df_e3_site %>% 
-  filter(
-    ( volume > quantile(volume, cutoff, na.rm=T) )  & (mxmd_volume > quantile(mxmd_volume, cutoff, na.rm=T)) 
-  )
-sprintf("Number of sites after filtering 60 pct: %d", nrow(df_e3_site_v))
-results_60 = build_AUC_df(df_e3_site_v)
 
-```
+Check the AUROC curve again (remove 60% low volume):
 
 ```{r}
-plotAUC(results_50[[2]]) + ggtitle("50% volume cutoff")
-```
-
-```{r}
-plotAUC(results_60[[2]]) + ggtitle("60% volume cutoff")
-```
-
-Check the AUROC curve again:
-
-```{r}
-all_roc_data_v = results_60[[1]]
+all_roc_data_v = results_small_rm[[1]]
 plot.roc(
   all_roc_data_v[["SiteScore.contrast1.extended"]]$roc_data, main = "AUROC (extended; all)", col="magenta",
 )

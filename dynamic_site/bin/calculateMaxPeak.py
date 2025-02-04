@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# use Gaussian mixture inference to determine the number of Gaussian and the peak of each
 
 import os, glob
 import numpy as np

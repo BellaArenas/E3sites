@@ -1,12 +1,75 @@
 #!/usr/bin/env nextflow 
 nextflow.enable.dsl = 2
 
+process mae2pdb {
+    // convert the hotspot_*.mae files 
+
+    container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
+    label 'schrodinger'
+
+    input:
+        tuple val(domain), path(mae_files)
+
+    output:
+        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
+    
+    publishDir "${params.mxmd_path}/${domain}/${domain}_results", mode: 'copy'
+
+    shell:
+    '''
+    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
+    '''
+
+}
+
+process mae2pdb2 {
+    // convert the hotspot_*.mae files 
+
+    container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
+    label 'schrodinger'
+
+    input:
+        tuple val(domain), path(mae_files)
+
+    output:
+        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
+    
+    publishDir "${params.mxmd_path}/${domain}/${domain}_results", mode: 'copy'
+
+    shell:
+    '''
+    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
+    '''
+
+}
+
+process hotspotCompatibility {
+    // identify a model that is the most compatible with the solvent cluster, and carry it along to downstream analyses
+
+    
+    input:
+        tuple val(domain), path(hotspot_files), path(receptor_files)
+    
+    output:
+        tuple val(domain), path("rec_*.pdb")
+    
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
+    
+    script:
+    """
+    hotspot_compatibility.py
+    """
+
+}
+
 process cleanupTraj {
     // cleanup the trajectory files from Schrodinger MxMD
     // only keep protein atoms; subsample concatenate all trajs (different solvent, replicates) into one, and generate a dataframe to track this process
     
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
     memory '8 GB'
+    label 'schrodinger'
+
 
     input:
         tuple val(domain), path(mxmd_files)
@@ -160,33 +223,121 @@ process aggregatePestoPeaks {
     """
 }
 
-// THINK: should AFensemble be included here? Maybe as a separate pipeline?
+process extract_mxmd_score_from_log {
+    // cache false
+
+    input:
+    tuple val(domain), path(file)
+
+    output:
+    path "*.mxmd_score.tsv"
+
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: "copy"
+
+    script:
+    """
+    extract_mxmd_score_from_log.py $file
+    """
+}
+
+process concat_mxmd_score {
+
+    input:
+        path files
+
+    output:
+        path "mxmd_score_aggregated.tsv"
+
+    publishDir "${params.outdir}/${params.runname}", mode: "copy"
+
+    script:
+    """
+    lsTables=($files)
+    header=`head -n 1 \$lsTables`
+    sed -i '1d' $files
+    cat $files | sort -t\$'\t' -k1,1 > tmp.tsv
+    echo -e \"\$header\" | cat - tmp.tsv > mxmd_score_aggregated.tsv
+    """
+}
 
 workflow {
 
     // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
     lines = Channel.fromPath(params.input).splitCsv()
     
-    mxmd_files = lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }.unique().filter{ it.size() > 0 }
-    sitemap_files = lines.map{ l -> [
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}", 
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_multisim.log")
+        ] }.unique()
+        .filter{ it[1].exists() }
+        .set{ mxmd_log_files }
+    extract_mxmd_score_from_log( mxmd_log_files )
+    concat_mxmd_score(extract_mxmd_score_from_log.out.toSortedList())
+
+    lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }
+        .unique().filter{ it.size() > 0 }
+        .set{ mxmd_files }
+
+    lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
-        file("${params.sitemap_path}/AF_${l[0]}_F1.D${l[1]}_${l[2]}_volpts.pdb")
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/hotspot_${l[2]}.mae")
         ] }.unique()
         .filter{ it[1].size() > 0 }
-        .transpose()
-        .filter{ it[1].exists() }
+        .transpose().filter{ ! file(it[1].toString().replace(".mae", ".pdb")).exists() }
+        .set{ mxmd_hotspot_mae_files }
          // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
-    pesto_files = lines.map{ l -> [
+    
+
+    mae2pdb(mxmd_hotspot_mae_files.groupTuple()).set{ mxmd_hotspot_pdb_files }
+
+    lines.map{ l -> [
         "${l[0]}-D${l[1]}".toString(), 
-        file("${params.pesto_path}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_pesto.pdb")
-        ] }.unique().filter{ it[1].exists() }
+        file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/hotspot_${l[2]}.mae")
+        ] }.unique()
+        .filter{ it[1].size() > 0 }
+        .transpose().filter{ file(it[1].toString().replace(".mae", ".pdb")).exists() }
+        .set{ mxmd_hotspot_pdb_files2 }
+
+    mxmd_hotspot_pdb_files.transpose().concat(mxmd_hotspot_pdb_files2).groupTuple().set{ mxmd_hotspot_pdb_files }
+
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(), 
+        [ 
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/acetone.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/isopropanol.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
+        ]
+        ] }.unique()
+        .transpose().filter{ it[1].exists() }
+        .set{ mxmd_receptor_files }
+    mxmd_receptor_files.view()
+    lines.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(), 
+        [ 
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/acetone.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/isopropanol.pdb"),
+            file("${params.mxmd_path}/${l[0]}-D${l[1]}/${l[0]}-D${l[1]}_results/pyridine.pdb"),
+        ]
+        ] }.unique()
+        .transpose().filter{ ! it[1].exists() }
+        .map{ [it[0], file("${params.mxmd_path}/${it[0]}/${it[0]}_results/${it[1].baseName}.mae") ] } // somehow the params need to be kept; "file(it[1].toString().replace())"  does not work
+        .filter{ it[1].exists() }
+        .set{ mxmd_receptor_files2 }
+    // mxmd_receptor_files2.view()
+
+    mae2pdb2(mxmd_receptor_files2.groupTuple()).set{ mxmd_receptor_files2 }
+    mxmd_receptor_files2.transpose().concat(mxmd_receptor_files).groupTuple().set{mxmd_receptor_files}
+    
+    hotspotCompatibility( mxmd_hotspot_pdb_files.join(mxmd_receptor_files) )
+
 
     // mxmd_files.view()
     // pesto_files.view()
-    // sitemap_files.view()
 
     mxmd_files.map{ [it[0].toString().split("/")[-3], it] }.set{ mxmd_files }
-    pesto_files.cross(sitemap_files).map{ [it[0][0], it[0][1], it[1][1]] }.set{ ref_files } // join make sure only those keys exists in both array can proceed
+    hotspotCompatibility.out.join(mxmd_hotspot_pdb_files)
+        .transpose() // at this moment, each element [domain, [receptor_*], [hotspot_*]]; I want to make [domain, receptor_1, hotspot_1], [domain, receptor_2, hotspot_2]; I need the reverse of groupTuple, which is transpose
+        .set{ ref_files } // join make sure only those keys exists in both array can proceed
     
     // ref_files.view()
     
@@ -212,7 +363,9 @@ workflow {
         cleanupTraj.out.info.map{ [it.simpleName, it] }
         ).cross(ref_files)
         .map{ [it[0][0], it[0][1], it[0][2], it[1][1], it[1][2] ] }
-        .set{ calc_inputs }
+        .set{ calc_inputs } // easier for one site to be one job at this step, since if one domain is one site, although there are fewer jobs, but each job takes longer, and the running time will be imbalanced 
+
+    // calc_inputs.view()
 
     calcSitePestoScore(calc_inputs)
     calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().set{ pesto_profile }

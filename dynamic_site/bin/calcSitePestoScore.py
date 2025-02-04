@@ -9,18 +9,6 @@ import pandas as pd
 from scipy.spatial.distance import cdist
 confProDy(verbosity="warning")
 
-def readSiteMapPointCloud(mol):
-    vpt = mol.select('resname vpt')
-    arr_list = []
-    if vpt == None:
-        return arr_list
-    
-    for n in np.unique(vpt.getResnums()):
-        vptres = vpt.select(f'resnum {n}')
-        arr_list.append(vptres.getCoords())
-    
-    return np.vstack(arr_list)
-
 def getSiteResidues(site: np.ndarray, refmol, distance = 5.0):
     """
     Get the residues around the site
@@ -83,12 +71,14 @@ def sitePestoScore(arr, mol, dist1_SiteCA = 15.0, dist2_SiteCA=35.0, maxDist_CAC
     return site_pesto_score
 
   
-ref_f = glob.glob("AF*_pesto.pdb")
-assert len(ref_f) == 1
-ref_f = ref_f[0]
-refmol = parsePDB(ref_f)
+# ref_f = glob.glob("AF*_pesto.pdb")
+# assert len(ref_f) == 1
+# ref_f = ref_f[0]
+# refmol = parsePDB(ref_f)
 
-site_map_fs =  sorted(glob.glob("*_volpts.pdb")) # note, in the latest pipeline, only one volpts file is received
+# hotspot_fs =  sorted(glob.glob("*_volpts.pdb")) # note, in the latest pipeline, only one volpts file is received
+hotspot_fs = sorted(glob.glob("hotspot_*.pdb"))
+
 pesto_fs = sorted(glob.glob("*_i0_reindex.pdb"))
 domain_id = pesto_fs[0].split('.')[0]
 
@@ -96,10 +86,15 @@ f_info = domain_id + ".info.csv"
 df_info = pd.read_csv(f_info)
 subsampling = int(df_info.shape[0]/len(pesto_fs)) # if the result is 4, then pesto was calculated for every 4 frame. 
 
-for sf in site_map_fs:
-    site_id = sf.split("_")[-2]
-    print(site_id)
-    site_coords = readSiteMapPointCloud(parsePDB(sf))
+for sf in hotspot_fs:
+    # site_id = sf.split("_")[-2]
+    # print(site_id)
+    # site_coords = readSiteMapPointCloud(parsePDB(sf))
+    ref_f = "rec_" + sf
+    refmol = parsePDB(ref_f)
+
+    site_id = sf.replace(".pdb", "").split("_")[1]
+    site_coords = parsePDB(sf).select('heavy').getCoords()
 
     site_residues = getSiteResidues(site_coords, refmol)
     site_residues = list(map(str, site_residues))

@@ -74,15 +74,18 @@ process concat_transferred_points {
 
 
 
-workflow {
+workflow transfer_af2pdb {
     
     
     // list uniprot IDs
-    Channel.fromPath(params.uniprotTable)
+    Channel.fromPath(params.E3uniprotTable)
         .splitCsv(header: true, sep: '\t')
         .map{ "${it.Uniprot}" }
         .set{ uniprot_id }
     
+    // uniprot_id.view()
+    // System.exit(1)
+
     findStructures(uniprot_id, params.structAvailTable)
         .splitCsv()
         .set{ pdb_id }
@@ -118,6 +121,9 @@ workflow {
     
     pdb_file.join( tm_results ).join( ligand_info, remainder: true ).set{ transfer_inputs }
     
+    // transfer_inputs.view()
+    // System.exit(1)
+
     transferPointsAf2Pdb(
       params.sitemapTable, 
       transfer_inputs
@@ -127,5 +133,6 @@ workflow {
       transferPointsAf2Pdb.out.collect()
       )
 
+    emit: concat_transferred_points.out
     // TODO: for new ligases structures in PDB, calculate MASIF and PeSTo if they do not exist
 }

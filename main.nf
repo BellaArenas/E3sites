@@ -194,7 +194,13 @@ process makePymolSession {
 workflow {
     
     // list uniprot IDs
-    afIDs = Channel.fromPath(params.mxmdAttempted).splitCsv().map{ "${it[0]}" }
+    // TODO: I think this must be by domains
+    afDoms = Channel.fromPath(params.mxmdAttemptedDomain).splitCsv()
+
+    afDoms.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(),
+         file("${params.AFpath}/AF-${l[0]}-F1-model_v3.pdb"),
+    ]}.set{ af_full_files }
 
     // get a list of PDB IDs based on transfer_af2pdb.nf
     transfer_af2pdb()
@@ -203,26 +209,80 @@ workflow {
 
     pdbIDs = PDBtransferTable.splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
 
-    // if any pdbIDs have no MaSIF or Pesto data, run them
+    // ** if any pdbIDs have no MaSIF or Pesto data, run them **
     // now do not check that AF files always exists, need to ensure manually
 
     pdbIDs.map{ [ it, it.substring(0, 4) + it.substring(5, 6) + "_" + it.substring(5, 6)] }
-        .map{ [it[0], file("${params.masifPath}/${it[1]}/pointcloud.pdb") ] }.set{ masif_files }
-    masif_files.filter{ ! it[1].exists() }.set{ masif_files_nonexist }
+        .map{ [
+            it[0], 
+            file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb"),
+            file("${params.masifPath}/${it[1]}/pointcloud.pdb") 
+            ] }.set{ pdb_masif_files }
+    afDoms.map{ l -> [ 
+        "${l[0]}-D${l[1]}".toString(),
+        file("${params.AFdompath}/AF-${l[0]}-V3-domain${l[1]}.pdb"),
+        file("${params.masifPath}/${l[0]}-domain${l[1]}_A/pointcloud.pdb")
+        ] }.set{ af_masif_files }
 
-    pdbIDs.map{ [it, file("${params.pestoPDBPath}/${it}_i0.pdb")] }.set{ pesto_files }
-    pesto_files.filter{ ! it[1].exists() }.set{ pesto_files_nonexist }
+    af_masif_files.concat(pdb_masif_files)
+        .branch{ 
+            exist: it[2].exists() 
+            missing: !it[2].exists()
+        }.set{ masif_files }
+
+    pdbIDs.map{ [
+        it,
+        file("${params.PDBpath}/${it.substring(1,3)}/${it}.pdb"), 
+        file("${params.pestoPDBPath}/${it}_i0.pdb")
+        ] }.set{ pdb_pesto_files }
+
+    afDoms.map{ l -> [
+        "${l[0]}-D${l[1]}".toString(),
+        file("${params.AFdompath}/AF-${l[0]}-V3-domain${l[1]}.pdb"),
+        file("${params.pestoAFPath}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_i0.pdb")
+    ] }.set{ af_pesto_files }
+
+    af_pesto_files.concat(pdb_pesto_files)
+        .branch{
+            exist: it[2].exists()
+            missing: !it[2].exists()
+        }.set{ pesto_files }
 
     // debug
-    // masif_files_nonexist.view()
-    // pesto_files_nonexist.view()
+    // pesto_files.missing.view()
+    // masif_files.missing.view()
 
-    runMasif(
-        masif_files_nonexist.map{ file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") }
+    runMasif( masif_files.missing.map{ [it[0], it[1]] } )
+    runPesto( pesto_files.missing.map{ [it[0], it[1]] } )
+
+    masif_files.exist.map{ [it[0], it[2]] }.concat(runMasif.out).set{ masif_files_complete }
+    pesto_files.exist.map{ [it[0], it[2]] }.concat(runPesto.out).set{ pesto_files_complete }
+    
+    // masif_files_complete.view()
+    // pesto_files_complete.view()
+    // af_full_files.view()
+    
+    // // af structures need a special "put together" step
+
+    masif_files_complete.concat(pesto_files_complete).groupTuple()
+        .branch{
+            af: it[0] =~ '-D'
+            pdb: !(it[0] =~ '-D')
+        }.set{ potential_files }
+
+    // potential_files.af.view()
+    // potential_files.pdb.view()
+
+    addPotentialToAF(
+        af_full_files.join(potential_files.af).groupTuple(by: 1)
     )
-    runPesto(
-        pesto_files_nonexist.map{ file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") }
-    )
+
+    // ** run SiteMap **
+
+
+    // runSiteMap()
+
+    // how to make addPotentialToPdb depend on runMasif and runPesto?
 
     // modelIDs = afIDs.concat(pdbIDs)
     

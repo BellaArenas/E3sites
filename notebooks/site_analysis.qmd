@@ -23,6 +23,7 @@ library(ggpubr)
 library(magrittr)
 library(pROC)
 library(ggrepel)
+library("viridis")
 ```
 
 ## Load information about sites
@@ -37,8 +38,8 @@ sprintf("Loaded %d curated positive sites", nrow(df_pos_site_internal))
 ```
 
 ```{r}
-df_e3_site <- read_tsv("inputs/e3site_features.tsv") %>%
-  filter(Feature=="SiteMap") 
+df_e3_site <- read_tsv("inputs/e3site_features.tsv")
+  # filter(Feature=="SiteMap") 
 
 # this table does not have gene names, do some mapping
 df_e3_struct <- read_tsv("inputs/e3site_structures.tsv")
@@ -165,17 +166,6 @@ The MxMD score is calculated by the Schrodinger MxMD program; they can be parsed
 
 Now parse the MxMD scores from precomputed data; we can calculate AUROC for both of raw and normalized MxMD scores.
 
-```{r}
-df_mxmd = read_tsv("inputs/mxmd_score_all.tsv") %>% 
-  mutate(symbol = df_e3_struct$Symbol[match(uniprot, df_e3_struct$Uniprot)]) %>%
-  mutate(unique_id = paste(symbol, domain_id, Hotspot_id, sep = "_"))
-
-
-df_e3_site$mxmd_score = df_mxmd$`MXMD score`[match(df_e3_site$unique_id, df_mxmd$unique_id)]
-df_e3_site$norm_mxmd_score = df_mxmd$`Norm MXMD score`[match(df_e3_site$unique_id, df_mxmd$unique_id)]
-df_e3_site$mxmd_volume = df_mxmd$Volume[match(df_e3_site$unique_id, df_mxmd$unique_id)]
-```
-
 Define some functions to be reused.
 
 ```{r}
@@ -190,10 +180,10 @@ calcAUROC <- function(df, score_col, contrast_col) {
 }
 
 plotAUC <- function(df_auroc_value) {
-  plot <- ggplot(df_auroc_value, aes(x = positive.negative, y = auroc, color = Score, group = Score)) +
+  plot <- ggplot(df_auroc_value, aes(x = positive.negative, y = auroc, color = Score, group = Score )) +
     geom_line() +
-    geom_point() +
-    labs(
+    geom_point()
+  plot <- plot +labs(
       x = "Settings of P/N",
       y = "AUROC",
       color = "Score"
@@ -203,7 +193,7 @@ plotAUC <- function(df_auroc_value) {
 }
 
 build_AUC_df <- function(df_e3_site) {
-  scores = c("SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score", "mxmd_volume", "volume")
+  scores = c("SiteScore", "Dscore", "MxMD score", "Norm. MxMD score", "MxMD volume", "volume")
   contrast = c("contrast1.curated", "contrast2.curated", "contrast1.extended", "contrast2.extended")
   grid = expand.grid(scores, contrast)
   
@@ -224,16 +214,16 @@ build_AUC_df <- function(df_e3_site) {
   df_auroc_value$Score = NA
   df_auroc_value$Score[grep("SiteScore", df_auroc_value$id)] = "SiteScore"
   df_auroc_value$Score[grep("Dscore", df_auroc_value$id)] = "Dscore"
-  df_auroc_value$Score[grep("mxmd", df_auroc_value$id)] = "MxMD score"
+  df_auroc_value$Score[grep("MxMD score", df_auroc_value$id)] = "MxMD score"
   df_auroc_value$Score[grep("volume", df_auroc_value$id)] = "Sitemap volume"
-  df_auroc_value$Score[grep("norm_mxmd", df_auroc_value$id)] = "Normalized MxMD score"
-  df_auroc_value$Score[grep("mxmd_volume", df_auroc_value$id)] = "MxMD volume"
+  df_auroc_value$Score[grep("Norm. MxMD score", df_auroc_value$id)] = "Normalized MxMD score"
+  df_auroc_value$Score[grep("MxMD volume", df_auroc_value$id)] = "MxMD volume"
   
-  df_auroc_value$Positives = "extended"
-  df_auroc_value$Negatives = "all"
+  df_auroc_value$Positives = "Extended"
+  df_auroc_value$Negatives = "All"
   
-  df_auroc_value$Positives[grep("curated", df_auroc_value$id)] = "curated"
-  df_auroc_value$Negatives[grep("contrast2", df_auroc_value$id)] = "same-gene"
+  df_auroc_value$Positives[grep("curated", df_auroc_value$id)] = "Curated"
+  df_auroc_value$Negatives[grep("contrast2", df_auroc_value$id)] = "Same-gene"
   
   df_auroc_value$positive.negative = paste(df_auroc_value$Positives, df_auroc_value$Negatives, sep = "\n") 
   return(list(all_roc_data, df_auroc_value))
@@ -246,7 +236,9 @@ Now we calculate AUROC for all combinations of scores and positive/negative sett
 
 ```{r}
 results = build_AUC_df(df_e3_site)
-plotAUC(results[[2]])
+p <- plotAUC(results[[2]])
+ggsave("pdf/auroc_unfiltered.pdf", p, width = 6, height = 3)
+p
 ```
 
 From the above, we can see that MxMD score and SiteScore have decent and comparable performances. Normalized MxMD score (solvent density) is not doing well, indicating the site volume is still a critical feature to distinguish positive sites.
@@ -255,23 +247,15 @@ Check the shape of the AUROC curves:
 
 ```{r}
 all_roc_data = results[[1]]
+pdf("pdf/auroc-curve_unfiltered.pdf", width = 6, height = 5)
 plot.roc(
-  all_roc_data[["SiteScore.contrast2.curated"]]$roc_data, main = "AUROC (curated; same-gene)", col="magenta",
-)
-lines.roc(all_roc_data[["mxmd_score.contrast2.curated"]]$roc_data,col="forestgreen", print.auc=T)
-lines(all_roc_data[["norm_mxmd_score.contrast2.curated"]]$roc_data,col="blue")
+  all_roc_data[["SiteScore.contrast2.extended"]]$roc_data, main = "", col="magenta")
+# )
+lines(all_roc_data[["MxMD score.contrast2.extended"]]$roc_data,col="forestgreen")
+lines(all_roc_data[["Norm. MxMD score.contrast2.extended"]]$roc_data,col="blue")
 legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD score"),
        col = c("magenta", "forestgreen", "blue"), lty = 2)
-```
-
-```{r}
-plot.roc(
-  all_roc_data[["SiteScore.contrast2.extended"]]$roc_data, main = "AUROC (extended; same-gene)", col="magenta",
-)
-lines.roc(all_roc_data[["mxmd_score.contrast2.extended"]]$roc_data,col="forestgreen", print.auc=T)
-lines(all_roc_data[["norm_mxmd_score.contrast2.extended"]]$roc_data,col="blue")
-legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD score"),
-       col = c("magenta", "forestgreen", "blue"), lty = 2)
+dev.off()
 ```
 
 ## Control on volumes
@@ -281,7 +265,7 @@ Despite weaker performance of normalized MxMD score, it may be possible the AUC 
 We remove sites whose volumes are in the lower half from both SiteMap and MxMD. Note it also remove a few sites from the positive set.
 
 ```{r}
-df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "mxmd_volume", "SiteScore", "Dscore", "mxmd_score", "norm_mxmd_score")]
+df_score_curate = df_e3_site[df_e3_site$contrast1.curated==1,c("unique_id", "volume", "MxMD volume", "SiteScore", "Dscore", "MxMD score", "Norm. MxMD score")]
 ```
 
 
@@ -304,8 +288,9 @@ for (c in cutoff) {
 
 ```{r}
 results_sitemap2 = do.call(rbind, results_sitemap)
-plotAUC(results_sitemap2) + ggtitle("SiteMap volume as classifier after different removal of small sites")
-
+p <- plotAUC(results_sitemap2) + ggtitle("SiteMap volume as classifier after different removal of small sites")
+ggsave("pdf/auroc_sitemap_volume.pdf", p, width = 6, height = 3)
+p
 ```
 ```{r}
 cutoff = c(0.3, 0.4, 0.5, 0.6, 0.7)
@@ -314,7 +299,7 @@ results_mxmd = list()
 for (c in cutoff) {
   df_e3_site_v = df_e3_site %>% 
   filter(
-    mxmd_volume > quantile(mxmd_volume, c, na.rm=T)
+    `MxMD volume` > quantile(`MxMD volume`, c, na.rm=T)
   )
   print(sprintf("Number of sites after filtering %d pct: %d", 100*c, nrow(df_e3_site_v)))
   df_out = build_AUC_df(df_e3_site_v)[[2]] %>% filter(Score == "MxMD volume")
@@ -326,8 +311,9 @@ for (c in cutoff) {
 
 ```{r}
 results_mxmd2 = do.call(rbind, results_mxmd)
-plotAUC(results_mxmd2) + ggtitle("MxMD volume as classifier after different removal of small sites")
-
+p<-plotAUC(results_mxmd2) + ggtitle("MxMD volume as classifier after different removal of small sites")
+ggsave("pdf/auroc_mxmd_volume.pdf", p, width = 6, height = 3)
+p
 ```
 
 ```{r}
@@ -336,28 +322,31 @@ plotAUC(results_mxmd2) + ggtitle("MxMD volume as classifier after different remo
 # df_e3_site_v = df_e3_site %>% 
 df_e3_site_v = df_e3_site %>% 
   filter(
-    (volume > 65 ) & 
-      (mxmd_volume > 5)
+    (volume > quantile(volume, 0.5, na.rm=T) ) &
+      (`MxMD volume` > quantile(`MxMD volume`, 0.6, na.rm=T))
   )
 sprintf("Number of sites after filtering both volumes: %d", nrow(df_e3_site_v))
 results_small_rm = build_AUC_df(df_e3_site_v)
 # sprintf("Sitemap volume cutoff is: %.2f", quantile(df_e3_site$volume, cut, na.rm=T))
 # sprintf("MxMD volume cutoff is: %.2f", quantile(df_e3_site$mxmd_volume, cut, na.rm=T))
 
-plotAUC(results_small_rm[[2]]) + ggtitle("Removing small sites")
+p<-plotAUC(results_small_rm[[2]]) + ggtitle("Removing small sites")
+ggsave("pdf/auroc_small_rm.pdf", p, width = 6, height = 3)
+p
 ```
 
 
 
-Check the AUROC curve again (remove 60% low volume):
+Check the AUROC curve again:
 
 ```{r}
 all_roc_data_v = results_small_rm[[1]]
+pdf("pdf/auroc-curve_small_rm.pdf", width=6, height=5)
 plot.roc(
-  all_roc_data_v[["SiteScore.contrast1.extended"]]$roc_data, main = "AUROC (extended; all)", col="magenta",
+  all_roc_data_v[["SiteScore.contrast1.extended"]]$roc_data, main = "", col="magenta",
 )
-lines.roc(all_roc_data_v[["mxmd_score.contrast1.extended"]]$roc_data,col="forestgreen", print.auc=T)
-lines(all_roc_data_v[["norm_mxmd_score.contrast1.extended"]]$roc_data,col="blue")
+lines.roc(all_roc_data_v[["MxMD score.contrast1.extended"]]$roc_data,col="forestgreen", print.auc=T)
+lines(all_roc_data_v[["Norm. MxMD score.contrast1.extended"]]$roc_data,col="blue")
 legend("bottomright", legend = c("Site score", "MxMD score", "Normalized MxMD score"),
        col = c("magenta", "forestgreen", "blue"), lty = 2)
 ```
@@ -369,7 +358,7 @@ In a setting when the volume is controlled, normalized MxMD score seems to be st
 Now, make plots to show values for individual scores for the curated positive examples, to look for tie-breakers (e.g. folks may favor a metric that prefer CRBN to DCAF15).
 
 ```{r}
-p <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = mxmd_score)) +
+p <- ggplot(df_score_curate, aes(y = `Norm. MxMD score`, x = `MxMD score`)) +
   geom_point() +
     geom_smooth(method = "lm", se = F, color = "grey", linetype = "dashed") +
   geom_text_repel(aes(label = unique_id)) +
@@ -377,7 +366,7 @@ p <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = mxmd_score)) +
     y = "Norm. MxMD score",
     x = "MxMD score"
   ) + theme_bw()
-p1 <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = SiteScore)) +
+p1 <- ggplot(df_score_curate, aes(y = `Norm. MxMD score`, x = `SiteScore`)) +
   geom_point() +
     geom_smooth(method = "lm", se = F, color = "grey", linetype = "dashed") +
   geom_text_repel(aes(label = unique_id)) +
@@ -386,6 +375,10 @@ p1 <- ggplot(df_score_curate, aes(y = norm_mxmd_score, x = SiteScore)) +
     x = "SiteScore"
   ) + theme_bw()
 ggarrange(p, p1, ncol = 2)
+ggsave("pdf/score_correlation.pdf", p1, width = 4, height = 3.5)
+```
+
+```{r}
 ```
 
 All metrics ranked CRBN better than DCAF15. In SiteScore, it seems there are too many things above CRBN.

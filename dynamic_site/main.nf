@@ -98,7 +98,7 @@ process convertInVMD {
     output:
         tuple path("${domain}.dcd"), path("${domain}.pdb")
 
-    publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
+    // publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
 
     script:
     domain = xtc.simpleName

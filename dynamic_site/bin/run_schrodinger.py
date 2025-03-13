@@ -1,4 +1,4 @@
-#!/home/docker-user/opt/schrodinger2023-2/run python3
+#!/home/docker-user/opt/schrodinger2024-3/run python3
 
 import os, sys, glob, itertools
 import numpy as np

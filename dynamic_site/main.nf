@@ -36,50 +36,24 @@ process mxmd {
     """
 }
 
-process mae2pdb {
-    // convert the hotspot_*.mae files 
-    publishDir "${params.outdir}/${domain}/${domain}_results", mode: 'copy'
-
+process pdb2mae {
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
     label 'schrodinger'
 
     input:
-        tuple val(domain), path(mae_files)
+        path pdb_file
 
     output:
-        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
+        path "*.mae"
     
-
     script:
-    '''
-    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
-    '''
-
-}
-
-process mae2pdb2 {
-    // convert the hotspot_*.mae files 
-    publishDir "${params.outdir}/${domain}/${domain}_results", mode: 'copy'
-
-    container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
-    label 'schrodinger'
-
-    input:
-        tuple val(domain), path(mae_files)
-
-    output:
-        tuple val(domain), path("*.pdb") // sometimes files are already there, but cannot guarantee
-    
-
-    script:
-    '''
-    for f in *.mae; do $SCHRODINGER/utilities/pdbconvert -no_renum -no_reorder -imae $f -opdb ${f/.mae/.pdb}; done
-    '''
-
+    """
+    pdb2mae.sh $pdb_file
+    """
 }
 
 process mae2pdb_mxmd_receptor {
-    // convert the hotspot_*.mae files 
+    // convert the receptor mae files 
     publishDir "${params.outdir}/${domain}/${domain}_results", mode: 'copy'
 
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
@@ -120,18 +94,15 @@ process mae2pdb_mxmd_hotspot {
 
 }
 
-
 process hotspotCompatibility {
     // identify a model that is the most compatible with the solvent cluster, and carry it along to downstream analyses
     publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
-
     
     input:
         tuple val(domain), path(hotspot_files), path(receptor_files)
     
     output:
         tuple val(domain), path("rec_*.pdb")
-    
     
     script:
     """
@@ -162,7 +133,7 @@ process cleanupTraj {
     script:
     """
     for f in *.tgz; do tar -xvf \$f; done
-    run_schrodinger.py $domain
+    run_schrodinger.py $domain ${params.pr_time}
     """
 }
 
@@ -202,7 +173,7 @@ process runPesto {
     output:
         path "*_i0.pdb"
 
-    script: // TODO, maybe need a conda python3
+    script:
     '''
     wd=`realpath $PWD`
     cd /home/fzheng/PeSTo
@@ -341,7 +312,9 @@ process concat_mxmd_score {
 
 
 workflow {
-    runmode = "standard"
+
+    DEBUG = false
+    runmode = "precompute"
 
     n_sim = params.n_sim ?: 100
     eq_time = params.eq_time ?: 100
@@ -351,19 +324,24 @@ workflow {
 
     if (params.input.endsWith('.csv')) {
         input = file(params.input)
-        runmode = "standard"
-    } else if (params.input.endsWith('.mae')) {
+        runmode = "precompute"
+    } else if (params.input.endsWith('.mae') || params.input.endsWith('.pdb')) {
         input = file(params.input)
         runmode = "mxmd"
     } else {
         throw new Exception("Input file must be a .csv or .mae file")
     }
-   
-    println "Running in $runmode mode"
-    println "Input file: $input"
+    
+    !DEBUG ?: {
+        println "Running in $runmode mode"
+        println "Input file: $input"
+    }
 
     if (runmode == "mxmd") {
-    
+        
+        if (params.input.endsWith('.pdb')) {
+            input = pdb2mae(input)
+        }
         mxmd(
             input, 
             n_sim, 
@@ -372,11 +350,13 @@ workflow {
             solvent_list
         )
 
-        mxmd.out.mxmd_files.view{file -> "MxMD files: ${file}"}
-        mxmd.out.mxmd_log_files.view{file -> "MxMD log files: ${file}"}
-        mxmd.out.mxmd_hotspot_mae_files.view{file -> "MxMD hotspot mae files: ${file}"}
-        mxmd.out.mxmd_all_mae_files.view{file -> "MxMD all mae files: ${file}"}
-        println "Solvents: ${solvents}"
+        !DEBUG ?: {
+            mxmd.out.mxmd_files.view{file -> "MxMD files: ${file}"}
+            mxmd.out.mxmd_log_files.view{file -> "MxMD log files: ${file}"}
+            mxmd.out.mxmd_hotspot_mae_files.view{file -> "MxMD hotspot mae files: ${file}"}
+            mxmd.out.mxmd_all_mae_files.view{file -> "MxMD all mae files: ${file}"}
+            println "Solvents: ${solvents}"
+        }
 
         extract_mxmd_score_from_log( mxmd.out.mxmd_log_files )
         concat_mxmd_score(extract_mxmd_score_from_log.out.toSortedList())
@@ -387,16 +367,15 @@ workflow {
                 solvents.any { solvent -> file.baseName.contains(solvent) } 
                 }) 
             }
-            .view { file -> println "MxMD all mae files after filtering: ${file}" }
             .set { mxmd_receptor_mae_files }
 
-        mxmd_receptor_mae_files.view { file -> println "MxMD receptor mae files after filtering: ${file}" }
-
         mae2pdb_mxmd_receptor(mxmd_receptor_mae_files).set { mxmd_receptor_files }
-
         mae2pdb_mxmd_hotspot(mxmd.out.mxmd_hotspot_mae_files).set { mxmd_hotspot_pdb_files }
 
-        mxmd_hotspot_pdb_files.view { file -> println "MxMD hotspot pdb files: ${file}" }
+        !DEBUG ?: {
+            mxmd_receptor_files.view { file -> println "MxMD receptor mae files after filtering: ${file}" }
+            mxmd_hotspot_pdb_files.view { file -> println "MxMD hotspot pdb files: ${file}" }
+        }
 
         hotspotCompatibility(mxmd_hotspot_pdb_files.join(mxmd_receptor_files))
 
@@ -404,7 +383,7 @@ workflow {
     }
 
 
-    if (runmode == "standard") {
+    if (runmode == "precompute") {
             
         // read input files, including mxmd (many per domain), sitemap (one per site), pesto (one per domain)
         lines = Channel.fromPath(input).splitCsv()
@@ -416,13 +395,13 @@ workflow {
         .filter{ it[1].exists() }
         .set{ mxmd_log_files }
 
-        mxmd_log_files.view{file -> "MxMD log files: ${file}"}
+        !DEBUG ?: mxmd_log_files.view{file -> "MxMD log files: ${file}"}
 
         lines.map{ l -> file("${params.mxmd_path}/${l[0]}-D${l[1]}/*/*_5-out.tgz") }
             .unique().filter{ it.size() > 0 }
             .set{ mxmd_files }
 
-        mxmd_files.view{file -> "MxMD files: ${file}"}
+        !DEBUG ?: mxmd_files.view{file -> "MxMD files: ${file}"}
 
         lines.map{ l -> [
             "${l[0]}-D${l[1]}".toString(), 
@@ -432,7 +411,7 @@ workflow {
         .transpose().filter{ ! file(it[1].toString().replace(".mae", ".pdb")).exists() }
         .set{ mxmd_hotspot_mae_files }
         // one domain can have many sites. This is made complicate, but because want to accept both types of defining inputs; see site_list.csv
-        mxmd_hotspot_mae_files.view{file -> "MxMD hotspot mae files: ${file}"}
+        !DEBUG ?: mxmd_hotspot_mae_files.view{file -> "MxMD hotspot mae files: ${file}"}
 
         lines.map{ l -> [
             "${l[0]}-D${l[1]}".toString(), 
@@ -442,7 +421,7 @@ workflow {
         .transpose().filter{ file(it[1].toString().replace(".mae", ".pdb")).exists() }
         .set{ mxmd_hotspot_pdb_files2 }
 
-        mxmd_hotspot_pdb_files2.view{file -> "MxMD hotspot pdb files2: ${file}"}
+        !DEBUG ?: mxmd_hotspot_pdb_files2.view{file -> "MxMD hotspot pdb files2: ${file}"}
 
         lines.map{ l -> [
             "${l[0]}-D${l[1]}".toString(), 
@@ -455,7 +434,7 @@ workflow {
         .transpose().filter{ it[1].exists() }
         .set{ mxmd_receptor_files }
 
-        mxmd_receptor_files.view{file -> "MxMD receptor files: ${file}"}
+        !DEBUG ?: mxmd_receptor_files.view{file -> "MxMD receptor files: ${file}"}
 
         lines.map{ l -> [
             "${l[0]}-D${l[1]}".toString(), 
@@ -470,15 +449,15 @@ workflow {
         .filter{ it[1].exists() }
         .set{ mxmd_receptor_files2 }
 
-        mxmd_receptor_files2.view{file -> "MxMD receptor files2: ${file}"}
+        !DEBUG ?: mxmd_receptor_files2.view{file -> "MxMD receptor files2: ${file}"}
 
         extract_mxmd_score_from_log( mxmd_log_files )
         concat_mxmd_score(extract_mxmd_score_from_log.out.toSortedList())
 
-        mae2pdb(mxmd_hotspot_mae_files.groupTuple()).set{ mxmd_hotspot_pdb_files }
-        mxmd_hotspot_pdb_files.transpose().concat(mxmd_hotspot_pdb_files2).groupTuple().set{ mxmd_hotspot_pdb_files }
+        mae2pdb_mxmd_hotspot(mxmd_hotspot_mae_files.groupTuple()).set{ mxmd_hotspot_pdb_files }
+        mxmd_hotspot_pdb_files.transpose().concat(mxmd_hotspot_pdb_files2).groupTuple().set{ mxmd_hotspot_pdb_files } // TODO: this is a little too complex. Consider just assuming no pdb files for hotspots
 
-        mae2pdb2(mxmd_receptor_files2.groupTuple()).set{ mxmd_receptor_files2 }
+        mae2pdb_mxmd_receptor(mxmd_receptor_files2.groupTuple()).set{ mxmd_receptor_files2 }
         mxmd_receptor_files2.transpose().concat(mxmd_receptor_files).groupTuple().set{ mxmd_receptor_files }
         
         hotspotCompatibility( mxmd_hotspot_pdb_files.join(mxmd_receptor_files) )
@@ -492,21 +471,21 @@ workflow {
                 .transpose() // at this moment, each element [domain, [receptor_*], [hotspot_*]]; I want to make [domain, receptor_1, hotspot_1], [domain, receptor_2, hotspot_2]; I need the reverse of groupTuple, which is transpose
                 .set{ ref_files } // join make sure only those keys exists in both array can proceed
 
-            ref_files.view{file -> "Reference files: ${file}"}
+    !DEBUG ?: ref_files.view{file -> "Reference files: ${file}"}
 
     convertInVMD(
         cleanupTraj.out.trj, params.tcl
     ).map{ [it[1].simpleName, it[1]] }
     .set{ ref_frame }
 
-    ref_frame.view{file -> "Reference frame: ${file}"}
+    !DEBUG ?: ref_frame.view{file -> "Reference frame: ${file}"}
     
     runPesto(
         cleanupTraj.out.pdb
     ).map{ [it[0].simpleName, it] }
     .set{ pesto }
 
-    pesto.view{file -> "Pesto files: ${file}"}
+    !DEBUG ?: pesto.view{file -> "Pesto files: ${file}"}
     
     reindexPesto(
         ref_frame.concat(pesto).groupTuple().map{ it[1] }  
@@ -514,7 +493,7 @@ workflow {
     .set{ pesto_ri }
     
     // pair the pesto files with site files and the reference structure (here the reference structure is in AF)
-    pesto_ri.view{file -> "Pesto files: ${file}"}
+    !DEBUG ?: pesto_ri.view{file -> "Pesto files: ${file}"}
 
     pesto_ri.join(
         cleanupTraj.out.info.map{ [it.simpleName, it] }
@@ -522,7 +501,7 @@ workflow {
     .map{ [it[0][0], it[0][1], it[0][2], it[1][1], it[1][2] ] }
     .set{ calc_inputs } // easier for one site to be one job at this step, since if one domain is one site, although there are fewer jobs, but each job takes longer, and the running time will be imbalanced 
 
-    calc_inputs.view{file -> "Calc inputs: ${file}"}
+    !DEBUG ?: calc_inputs.view{file -> "Calc inputs: ${file}"}
 
     calcSitePestoScore(calc_inputs)
     calcSitePestoScore.out.flatten().map{ [it.simpleName, it] }.groupTuple().set{ pesto_profile }

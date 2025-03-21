@@ -5,6 +5,8 @@
 # We want to identify a model that is the most compatible with the solvent cluster, and carry it along to downstream analyses
 # Compatiblity is measured by the number of solvents whose mininum distance to the protein within d1 and d2.  
 
+# TODO: this script now assumes the solvents. make this more general?
+
 import os, sys, glob, argparse
 import pandas as pd
 import numpy as np

@@ -4,9 +4,10 @@ import os, sys, glob, itertools
 import numpy as np
 
 domain = sys.argv[1]
+pr_time = float(sys.argv[2])
 odir = os.getcwd()
 
-n_steps = 500
+n_steps = int(pr_time/5.0) # each step is 4.8 ps. This will sample slightly shorter than the maximum possible
 downsize_trj = 5 
 downsize_pdb = 4 # 1/20 frames (1/4 stack with 1/5 above) will be extract for pesto
 
@@ -25,7 +26,7 @@ for sd in subdir:
 
 cms_files = sorted(glob.glob("*/*-prot-out.cms"))
 xtc_files = sorted(glob.glob("*/*-prot.xtc"))
-cmd = f"$SCHRODINGER/run trj_merge.py {cms_files[0]} {' '.join(xtc_files)} -o {domain} -concat 0 24 -output-trajectory-format xtc"
+cmd = f"$SCHRODINGER/run trj_merge.py {cms_files[0]} {' '.join(xtc_files)} -o {domain} -concat 0 {4.8*downsize_trj} -output-trajectory-format xtc"
 os.system(cmd)
 os.system(f"mv {domain}-out.cms {domain}.cms")
 
@@ -43,7 +44,7 @@ os.system(cmd)
 # combo = list(itertools.product(solvents, repeats))
 
 cuts = np.linspace(0, n_concat_steps, len(subdir) + 1)
-times = np.arange(cuts[1]) * 24
+times = np.arange(cuts[1]) * (4.8*downsize_trj)
 
 with open(f"{domain}.info.csv", "w") as fh:
     fh.write("Frame,Solvent,Replicate,Time(ps)\n")

@@ -44,7 +44,7 @@ job_name = args.inp.replace(".mae", "")
 
 start_time = time.time()
 while not check_licenses():
-    if time.time() - start_time > 360:
+    if time.time() - start_time > 600:
         print("Failed to obtain a license within the maximum wait time.")
         sys.exit(1)
     print("No licenses available. Waiting and retrying...")

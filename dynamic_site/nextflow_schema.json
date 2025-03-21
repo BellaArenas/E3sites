@@ -49,22 +49,22 @@
         "mxmd_path": {
             "type": "string",
             "default": "s3://neomorph-structbioinformatics/ligase_mxmd/",
-            "description": "The directory containing the MxMD results; only used in precompute mode"
+            "description": "The directory containing the MxMD results; only used in precompute mode."
         },
         "solvent_list": {
             "type": "string",
             "default": "isopropanol,pyridine,acetone",
-            "description": "Right now cannot change the default; plan to enable in future"
+            "description": "Only change this in mxmd mode. Use $SCHRODINGER/mxmd -h to see all supported solvents."
         },
         "n_sim": {
             "type": "integer",
             "default": 3,
-            "description": "The number of simulations per solvent; only used in mxmd mode"
+            "description": "The number of simulations per solvent; only used in mxmd mode."
         },
         "pr_time": {
             "type": "integer",
             "default": 2500,
-            "description": "The duration of simulations (ps); only used in mxmd mode"
+            "description": "The duration of simulations (ps); only used in mxmd mode."
         }
     }
 }

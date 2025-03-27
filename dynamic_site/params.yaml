@@ -1,0 +1,5 @@
+n_sim: 3
+eq_time: 500
+pr_time: 500
+solvent_list: "methylamine,imidazole"
+outdir: "/mnt/efs/fs1/iarenas/data/Scrodinger/mxmd/mxmd_stub/outputs/mxmd_test_2025_03_13"

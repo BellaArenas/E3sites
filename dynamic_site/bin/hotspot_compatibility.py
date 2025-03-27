@@ -5,6 +5,8 @@
 # We want to identify a model that is the most compatible with the solvent cluster, and carry it along to downstream analyses
 # Compatiblity is measured by the number of solvents whose mininum distance to the protein within d1 and d2.  
 
+# TODO: this script now assumes the solvents. make this more general?
+
 import os, sys, glob, argparse
 import pandas as pd
 import numpy as np
@@ -24,10 +26,43 @@ def evaluate_compatibility(hotspot_mol, protein_mol, d1 = 1.5, d2 = 5.0):
 
 
 hotspot_files = sorted(glob.glob("hotspot_*.pdb"))
-md_snapshot_files = {
+
+# All solvents are defined here: https://learn.schrodinger.com/private/edu/release/2024-3/Documentation/html/mxmd/mxmd_command_reference/mxmd_probes.html
+# In the document, sometimes there are solvents with spaces or dashes. Also should look at the output of $SCHRODINGER/mxmd -h
+
+md_snapshot_files = { # the first 3 were used in the ligase precomputed dataset.
     "ACN": "acetone.pdb",
-    "IPA": "isopropanol.pdb",
-    "PYR": "pyridine.pdb"
+    "IPA": "isopropanol.pdb", # schrodinger default
+    "PYR": "pyridine.pdb",
+
+    "ACD": "acetaldehyde.pdb",
+    "ACM": "acetamide.pdb",
+    "ACY": "aceticacid.pdb",
+    "HAE": "acetohydroxamicacid.pdb",
+    "CCN": "acetonitrile.pdb", # schrodinger default
+    "DME": "diethylamine.pdb",
+    "DMS": "dimethylsulfoxide.pdb",
+    "EOH": "ethanol.pdb",
+    "ARF": "formamide.pdb",
+    "GOL": "glycerol.pdb",
+    "IMD": "imidazole.pdb",
+    "ISP": "isopropylamine.pdb",
+    "NME": "methylamine.pdb",
+    "7SU": "methylsulfonylmethane.pdb",
+    "6LR": "morpholine.pdb",
+    "NML": "nmethylacetamide.pdb",
+    "OXZL": "oxazole.pdb", # will this work?
+    "OX9": "oxiranemethanol.pdb",
+    "PIP": "piperidine.pdb",
+    "1P4": "pyrazine.pdb",
+    "1P2": "pyridazine.pdb",
+    "P1R": "pyrimidine.pdb", # schrodinger default
+    "RCO": "resorcinol.pdb",
+    "FUS": "sulfamide.pdb",
+    "THZL": "thiazole.pdb", # will this work?
+    "TFE": "triethylamine.pdb",
+    "TME": "trifluoroethanol.pdb",
+    "URE": "urea.pdb"
 }
 sol_missing = []
 for k in md_snapshot_files.keys():
@@ -36,7 +71,6 @@ for k in md_snapshot_files.keys():
 for k in sol_missing:
     del md_snapshot_files[k]
 
-# n_traj = 5 # shouldn't assume n_traj
 
 md_snapshot_ntraj = { k: parsePDB(v).numCoordsets() for k, v in md_snapshot_files.items() }
 md_snapshot_mols = { k: [ parsePDB(md_snapshot_files[k], model=i+1).select("heavy") for i in range(v) ] for k, v in md_snapshot_ntraj.items() }

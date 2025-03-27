@@ -54,7 +54,7 @@ process pdb2mae {
 
 process mae2pdb_mxmd_receptor {
     // convert the receptor mae files 
-    publishDir "${params.outdir}/${domain}/${domain}_results", mode: 'copy'
+    publishDir "${params.outdir}/${params.runname}/${domain}/${domain}_results", mode: 'copy'
 
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
     label 'schrodinger'
@@ -75,7 +75,7 @@ process mae2pdb_mxmd_receptor {
 
 process mae2pdb_mxmd_hotspot {
     // convert the hotspot_*.mae files 
-    publishDir "${params.outdir}/${domain}/${domain}_results", mode: 'copy'
+    publishDir "${params.outdir}/${params.runname}/${domain}/${domain}_results", mode: 'copy'
 
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
     label 'schrodinger'

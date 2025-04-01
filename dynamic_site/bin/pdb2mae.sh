@@ -4,7 +4,7 @@ base=$1
 
 $SCHRODINGER/jsc local-server-start
 
-$SCHRODINGER/run split_structue.py -m pdb -many_files ${base}_split.mae 
+$SCHRODINGER/run split_structure.py -m pdb -many_files ${base}_split.mae 
 
 $SCHRODINGER/utilities/prepwizard ${base}_split_receptor1.mae ${base}.mae \
   -fillsidechains -disulfides -captermini -nobondorders \

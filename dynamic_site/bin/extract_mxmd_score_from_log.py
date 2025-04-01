@@ -7,8 +7,6 @@ import pandas as pd
 f = sys.argv[1]
 records = []
 domain = f.replace("_multisim.log", "")
-uniprot = domain.split("-")[0]
-domain_id = domain.split("-")[1].replace("D", "")
 
 with open(f) as fh:
     for l in fh:
@@ -20,10 +18,10 @@ with open(f) as fh:
             numbers[1] =  float(numbers[3])/float(numbers[2]) 
             # print(numbers, float(numbers[3])/float(numbers[2]))
             unique_id = domain + "_" + str(numbers[0])
-            records.append([unique_id, uniprot, domain_id] + numbers)
+            records.append([unique_id, domain] + numbers)
 
 df_out = pd.DataFrame.from_records(records, 
-                                   columns=["unique_id", "uniprot", "domain_id",
+                                   columns=["unique_id", "Domain",
                                        "Hotspot_id", "Norm MXMD score", "Volume", "MXMD score"])
 df_out["Norm MXMD score"] = df_out["Norm MXMD score"].round(3)
 

@@ -49,7 +49,7 @@ process pdb2mae {
     script:
     base = pdb_file.baseName
     """
-    pdb2mae.sh $pdb_file
+    pdb2mae.sh $base
     """
 }
 

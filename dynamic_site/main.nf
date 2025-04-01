@@ -44,9 +44,10 @@ process pdb2mae {
         path pdb_file
 
     output:
-        path "*.mae"
+        path "${base}.mae"
     
     script:
+    base = pdb_file.baseName
     """
     pdb2mae.sh $pdb_file
     """

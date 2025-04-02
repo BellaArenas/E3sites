@@ -7,7 +7,7 @@ process mxmd {
 
     accelerator 4
     container "811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/schrodinger"
-    queue 'DS_DESMOND'
+    queue 'queue-ds-seqera-desmond-gpu'
     memory '32 GB'
 
     // label 'schrodinger'
@@ -44,11 +44,12 @@ process pdb2mae {
         path pdb_file
 
     output:
-        path "*.mae"
+        path "${base}.mae"
     
     script:
+    base = pdb_file.baseName
     """
-    pdb2mae.sh $pdb_file
+    pdb2mae.sh $base
     """
 }
 
@@ -147,7 +148,7 @@ process convertInVMD {
     output:
         tuple path("${domain}.dcd"), path("${domain}.pdb")
 
-    // publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
+    publishDir "${params.outdir}/${params.runname}/${domain}", mode: 'copy'
 
     script:
     domain = xtc.simpleName

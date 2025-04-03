@@ -93,7 +93,9 @@ for sf in hotspot_fs:
     ref_f = "rec_" + sf
     refmol = parsePDB(ref_f)
 
-    site_id = sf.replace(".pdb", "").split("_")[1]
+    #site_id = sf.replace(".pdb", "").split("_")[1]
+    site_id = sf.replace(".pdb", "").split("_")[1].lstrip("0")
+
     site_coords = parsePDB(sf).select('heavy').getCoords()
 
     site_residues = getSiteResidues(site_coords, refmol)

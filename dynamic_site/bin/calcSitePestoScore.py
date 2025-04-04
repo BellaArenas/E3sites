@@ -9,6 +9,15 @@ import pandas as pd
 from scipy.spatial.distance import cdist
 confProDy(verbosity="warning")
 
+
+def extract_site_id(sf):
+    """
+    Extracts the site ID from the given filename, stripping leading zeroes if there are any.
+    """
+    site_id = sf.replace(".pdb", "").split("_")[1]
+    return "0" if site_id in ["0", "00", "000"] else site_id.lstrip("0")
+
+    
 def getSiteResidues(site: np.ndarray, refmol, distance = 5.0):
     """
     Get the residues around the site
@@ -93,8 +102,7 @@ for sf in hotspot_fs:
     ref_f = "rec_" + sf
     refmol = parsePDB(ref_f)
 
-    site_id = sf.replace(".pdb", "").split("_")[1]
-    site_id = "0" if site_id in ["0", "00"] else site_id.lstrip("0")
+    site_id = extract_site_id(sf)
 
     site_coords = parsePDB(sf).select('heavy').getCoords()
 

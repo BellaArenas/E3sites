@@ -1,89 +1,58 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema",
     "$id": "https://raw.githubusercontent.com//master/nextflow_schema.json",
-    "title": " pipeline parameters",
+    "title": "pipeline parameters",
     "description": "",
     "type": "object",
-    "definitions": {
-        "input_output_options": {
-            "title": "Input/output options",
-            "type": "object",
-            "fa_icon": "fas fa-terminal",
-            "description": "Define where the pipeline should find input data and save output data.",
-            "required": [
-                "input",
-                "outdir"
-            ],
-            "properties": {
-                "input": {
-                    "type": "string",
-                    "format": "file-path",
-                    "exists": true,
-                    "schema": "assets/schema_input.json",
-                    "description": "Path to comma-separated file containing information about the samples in the experiment (precompute mode), or a single structure to analyze (mae or pdb format; mxmd mode)",
-                    "fa_icon": "fas fa-file-csv",
-                    "default": "s3://neomorph-seqera/dynamic-site/inputs/test/site_list.csv"
-                },
-                "outdir": {
-                    "type": "string",
-                    "format": "directory-path",
-                    "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
-                    "fa_icon": "fas fa-folder-open",
-                    "default": "s3://neomorph-seqera/dynamic-site/outputs/"
-                }
-            }
-        }
-    },
-    "allOf": [
-        {
-            "$ref": "#/definitions/input_output_options"
-        }
-    ],
     "properties": {
-        "runname": {
-            "type": "string",
-            "default": "test"
-        },
-        "input": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "Protein_ID": {
-                        "type": "string",
-                        "pattern": "^\\S+$",
-                        "description": "Either the UniProt ID or the PDB ID must be provided.",
-                        "errorMessage": "Protein_ID must be provided and cannot contain spaces.",
-                        "meta": ["protein_id"]
-                    },
-                    "Boundary (AF only)": {
-                        "type": "string",
-                        "pattern": "^\\d+-\\d+$",
-                        "description": "Residue boundaries must be provided in the format 'start-end' (e.g., '1-100').",
-                        "errorMessage": "Residue boundaries must be in the format 'start-end'.",
-                        "meta": ["boundary"]
-                    },
-                    "ChainID (PDB only)": {
-                        "type": "string",
-                        "pattern": "^[A-Za-z]$",
-                        "description": "Chain ID must be a single letter (e.g., 'A' or 'B').",
-                        "errorMessage": "Chain ID must be a single letter.",
-                        "meta": ["chain_id"]
-                    }
-                },
-                "required": ["Protein_ID"]
+      "runname": {
+        "type": "string",
+        "default": "test"
+      },
+      "input": {
+        "type": "array",
+        "description": "Array of input samples. Each object must include 'Protein_ID' and either 'Boundary_AF_only' or 'ChainID_PDB_only'.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "Protein_ID": {
+              "type": "string",
+              "pattern": "^\\S+$",
+              "description": "Either the UniProt ID or the PDB ID must be provided.",
+              "meta": ["protein_id"]
             },
-            "description": "Array of objects representing input data. Each object must include 'Protein_ID' and optionally 'Boundary (AF only)' or 'ChainID (PDB only)'.",
-            "default": [
-                {
-                    "Protein_ID": "Q96SW2",
-                    "Boundary (AF only)": "1-100"
-                },
-                {
-                    "Protein_ID": "6boy",
-                    "ChainID (PDB only)": "B"
-                }
-            ]
-        }
+            "Boundary_AF_only": {
+              "type": "string",
+              "pattern": "^\\d+-\\d+$",
+              "description": "Residue boundaries must be provided in the format 'start-end' (e.g., '1-100') for AlphaFold structures.",
+              "meta": ["boundary"]
+            },
+            "ChainID_PDB_only": {
+              "type": "string",
+              "pattern": "^[A-Za-z]$",
+              "description": "Chain ID must be a single letter (e.g., 'A' or 'B') for PDB structures.",
+              "meta": ["chain_id"]
+            }
+          },
+          "required": ["Protein_ID"]
+        },
+        "default": [
+          {
+            "Protein_ID": "Q96SW2",
+            "Boundary_AF_only": "1-100"
+          },
+          {
+            "Protein_ID": "6boy",
+            "ChainID_PDB_only": "B"
+          }
+        ]
+      },
+      "outdir": {
+        "type": "string",
+        "format": "directory-path",
+        "description": "The output directory where the results will be saved. Use absolute cloud storage paths.",
+        "default": "s3://neomorph-seqera/static-site/outputs/"
+      }
     }
-}
+  }
+  

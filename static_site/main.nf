@@ -9,7 +9,7 @@ nextflow.enable.dsl = 2
 // workflow: runMasif, runPesto, findStructures, runTMalign, addPotentialToPdb
 
 
-process runMasif_PDB {
+process runMasif {
     container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/dmasif:nextflow'
     label 'gpu'
 
@@ -17,38 +17,27 @@ process runMasif_PDB {
         tuple val(id), path(pdb) // single chain pdb file
 
     output:
-        tuple val(id), path("output/*/pointcloud.pdb"), emit: masif
+        tuple val(id), path("output/*/pointcloud.pdb")
 
-    publishDir "${params.outdir}/${params.runname}/masif/$tag" // change later has $tag?
-
-    script:
-    pid = pdb.simpleName.substring(0, 4)
-    cid = pdb.simpleName.substring(5, 6)
-    tag = "${pid}${cid}_${cid}"
-    """
-    python3 /root/masif_scripts/masif_site_single.py $pdb $cid $pid$cid
-    """
-}
-
-
-process runMasif_AF {
-    container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/dmasif:nextflow'
-    label 'gpu'
-
-    input:
-        tuple val(id), path(pdb) // single chain pdb file
-
-    output:
-        tuple val(id), path("output/*/pointcloud.pdb"), emit: masif
-
-    publishDir "${params.outdir}/${params.runname}/masif/$tag" // change later has $tag?
+    publishDir "${params.outdir}/${params.runname}/masif/output/$tag" // change later
 
     script:
-    tag0 = pdb.simpleName
-    tag = "${tag0}_A"
-    """
-    python3 /root/masif_scripts/masif_site_single.py $pdb A ${tag0}
-    """
+        if( pdb.simpleName =~ /AF/ ) {
+            tag0 = pdb.simpleName.replace("AF-", "").replace("-V3-", "-")
+            tag = "${tag0}_A"
+            """
+            python3 /root/masif_scripts/masif_site_single.py $pdb A ${tag0}
+            """
+        }
+        else {
+            pid = pdb.simpleName.substring(0, 4)
+            cid = pdb.simpleName.substring(5, 6)
+            tag = "${pid}${cid}_${cid}"
+            """
+            python3 /root/masif_scripts/masif_site_single.py $pdb $cid $pid$cid
+            """
+        }
+
 }
 
 process runPesto {
@@ -90,18 +79,25 @@ process findStructures {
 
 process runTMalign {
     // this only needs to be done once
-    publishDir "${params.outdir}/${params.runname}/tmalign/${uniprot_id}", mode: 'copy'
+    publishDir "${params.outdir}/${params.runname}/tmalign/${uniprot_id}"
         
     input: 
         tuple val(uniprot_id), path(af_file), path(pdb_files)
         
-        
     output:
-        path "*.txt", optional: true
+        tuple val(uniprot_id), path(pdb_files), emit: tmalign
     
     script:
     """
     runTMalign.py --af $af_file --pdb $pdb_files
+
+    # Output the contents of the matrix file
+    echo "Matrix file contents:"
+    cat *matrix.txt
+
+    # Extract and output the RMSD column
+    echo "RMSD values:"
+    grep "RMSD" *matrix.txt
     """
 }
 
@@ -138,7 +134,7 @@ def extractId(path) {
     def matcher = (basename =~ /([OPQ][0-9][A-Z0-9]{3}[0-9]|A0A[A-Z0-9]{7})/)
     
     if (matcher) {
-        return ["AF-${matcher[0][1]}", true]  // Prepend "AF_" to UniProt ID
+        return ["${matcher[0][1]}", true] 
     } else {
         // Fallback: extract something ID-like before the first underscore or dash
         matcher = (basename =~ /^([^-_]+)[-_]/)
@@ -163,7 +159,12 @@ workflow {
         if (AF) {
             findStructures(uniprot_id, params.structAvailTable)
                 .splitCsv()
+                .view()
                 .set{ pdb_id }
+
+            pdb_id.view{
+                println("PDB IDs: ${it}")
+            }
             
             pdb_id.map{ [
                     it[0], 
@@ -172,6 +173,10 @@ workflow {
                 }.filter{ it[1].exists() }
                 .groupTuple()
                 .set{ pdb_file }
+
+            pdb_file.view{
+                println("PDB files: ${it}")
+            }
             
             pdb_file.map{ [
                     it[0], 
@@ -181,30 +186,48 @@ workflow {
                 }.filter{ it[1].exists() }
                 .set{ tm_inputs }
 
-            // pdb_id.map { 
+            tm_inputs.view{
+                println("TM inputs: ${it}")
+            }
+
+            pdb_id.map { 
+                [
+                    it[0], 
+                    file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+                    file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
+                ] 
+            }.filter { it[1].exists() && it[2].exists() }
+            .set { tm_inputs }
+
+            runTMalign(tm_inputs)
+                //.map{ [it[0].toString().split("_")[0], it] }
+                .set{ tm_results }
+
+            tm_results.view{
+                println("TM results: ${it}")
+            }
+            
+            // tm_results.map { 
             //     [
             //         it[0], 
-            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
             //         file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
             //     ] 
             // }.filter { it[1].exists() && it[2].exists() }
             // .set { tm_inputs }
 
-            tm_inputs.view()
+            // tm_inputs.map { 
+            //     [
+            //         it[0], // Q96SW2
+            //         file("${params.PDBpath}/${it[1][0].name.split('\\.')[1].substring(1,3)}/${it[1][0].name.split('\\.')[1]}.pdb") // Construct the PDB file path
+            //     ]
+            // }.filter { it[1].exists() } // Ensure the PDB file exists
+            // .set { mapped_results }
 
-            runTMalign(tm_inputs)
-                .map{ [it[0].simpleName.split("_")[0], it] }
-                .set{ tm_results }
-            
-            tm_results.view()
+            tm_results.view{
+                println("Mapped results: ${it}")
+            }
 
-            tm_inputs
-                .map { id, paths -> 
-                tuple(id, paths) }
-                .set { analysis_inputs }
-
-            analysis_inputs.view()
-            runMasif_AF(analysis_inputs)
+            runMasif(tm_results)
         }
     
     } else if (inputFile.name.endsWith('.csv')) {

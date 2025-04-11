@@ -12,14 +12,14 @@ nextflow.enable.dsl = 2
 process runMasif {
     container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/dmasif:nextflow'
     label 'gpu'
+    publishDir "${params.outdir}/${params.runname}/masif/output/$tag" // change later
 
     input:
         tuple val(id), path(pdb) // single chain pdb file
 
     output:
-        tuple val(id), path("output/*/pointcloud.pdb")
+        tuple val(tag), path("output/*/pointcloud.pdb"), emit: masif
 
-    publishDir "${params.outdir}/${params.runname}/masif/output/$tag" // change later
 
     script:
         if( pdb.simpleName =~ /AF/ ) {
@@ -43,16 +43,15 @@ process runMasif {
 process runPesto {
     container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/pesto'
     label 'gpu'
+    publishDir "${params.outdir}/${params.runname}/pesto" // change later
 
     input:
         tuple val(id), path(pdb)
 
     output:
-        tuple val(id), path("*_i0.pdb")
+        tuple val(tag), path("${tag}_i0.pdb"), emit: pesto
 
-    publishDir "${params.outdir}/${params.runname}/pesto" // change later
-
-    shell: // TODO, maybe need a conda python3
+    shell:
     '''
     wd=`realpath $PWD`
     cd /home/fzheng/PeSTo
@@ -76,9 +75,7 @@ process findStructures {
     findStructures.py --uid $uniprot_id --savail $structAvailTable
     """
 }
-
 process runTMalign {
-    // this only needs to be done once
     publishDir "${params.outdir}/${params.runname}/tmalign/${uniprot_id}"
         
     input: 
@@ -95,38 +92,24 @@ process runTMalign {
     echo "Matrix file contents:"
     cat *matrix.txt
 
-    # Extract and output the RMSD column
-    echo "RMSD values:"
-    grep "RMSD" *matrix.txt
+    # Extract and output the RMSD value
+    echo "Extracted RMSD value:"
+    grep "RMSD" *matrix.txt | cut -d' ' -f2
     """
 }
-
 process addPotentialToPdb {
     
     input:
-        val model
-        val masif
-        val pesto
+        tuple val (AF), val (model), val (masif), val (pesto)
 
     output:
         path("${model}.add_masif.pdb")
      
     script:
     """
-    addPotentialToPdb.py --model $model --masif_path $masif--pesto_path $pesto
+    addPotentialToPdb.py --isAF $AF --model $model --masif_path $masif --pesto_path $pesto
     """
 }
-
-// def extractId(path) {
-//     def basename = path.toString().tokenize('/')[-1]
-//     if (basename.startsWith('AF-')) {
-//         def matcher = basename =~ /AF-([^-]+)-/
-//         return [matcher ? matcher[0][1] : null, true]
-//     } else {
-//         def matcher = basename =~ /([^-_]+)_/
-//         return [matcher ? matcher[0][1] : null, false]
-//     }
-// }
 
 def extractId(path) {
     def basename = path.toString().tokenize('/')[-1]
@@ -172,41 +155,111 @@ workflow {
                     ] 
                 }.filter{ it[1].exists() }
                 .groupTuple()
-                .set{ pdb_file }
+            .set{ pdb_file }
 
             pdb_file.view{
                 println("PDB files: ${it}")
             }
             
+            // pdb_file.map{ [
+            //         it[0], 
+            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+            //         it[1] 
+            //         ] 
+            //     }.filter{ it[1].exists() }
+            //     .set{ tm_inputs }
+
             pdb_file.map{ [
                     it[0], 
                     file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
                     it[1] 
-                    ] 
-                }.filter{ it[1].exists() }
-                .set{ tm_inputs }
+                ] 
+            }
+            .join(
+                pdb_file.map{ [
+                    it[0], 
+                    file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb")
+                ] }.filter{ it[1].exists() } // Ensure the AF file exists
+            )
+            .set{ tm_inputs }
+
+            pdb_file.map { uid, pdb_list ->
+                def af_file = file("${params.AFpath}/AF-${uid}-F1-model_v3.pdb")
+                
+                // Add AF file to the list *as a list* to avoid string concatenation errors
+                def all_structures = pdb_list + [af_file]  // important: wrap in [ ] so it's a list append
+
+                [ uid, af_file, all_structures ]
+            }
+            .filter { it[1].exists() && it[2].every { it instanceof Path && it.exists() } }
+            .set { tm_inputs }
+
+
+            // pdb_id.map { 
+            //     [
+            //         it[0], 
+            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+            //         file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
+            //     ] 
+            // }.filter { it[1].exists() && it[2].exists() }
+            // .set { tm_inputs_pdb }
+
+            // tm_inputs_pdb.view{
+            //     println("TM inputs PDB: ${it}")
+            // }
+
+            // pdb_file.map{ [
+            //         it[0], 
+            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb")
+            //         ] 
+            //     }.filter{ it[1].exists() }
+            //     .set { tm_inputs_af }
+            
+            // tm_inputs_af.view{
+            //     println("TM inputs AF: ${it}")
+            // }
+
+            // // Combine both inputs into a single channel
+            // tm_inputs_pdb.join(tm_inputs_af).set { tm_inputs }
 
             tm_inputs.view{
                 println("TM inputs: ${it}")
             }
 
-            pdb_id.map { 
-                [
-                    it[0], 
-                    file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
-                    file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
-                ] 
-            }.filter { it[1].exists() && it[2].exists() }
-            .set { tm_inputs }
+                        
+            runTMalign(tm_inputs).set { tm_results }
 
-            runTMalign(tm_inputs)
-                //.map{ [it[0].toString().split("_")[0], it] }
-                .set{ tm_results }
 
-            tm_results.view{
-                println("TM results: ${it}")
-            }
+
+            // pdb_id.map { 
+            //     [
+            //         it[0], 
+            //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+            //         file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
+            //     ] 
+            // }.filter { it[1].exists() && it[2].exists() }
+            // .set { tm_inputs }
+    
+            // tm_results_original.view{
+            //     println("TM results: ${it}")
+            // }
+
+            // Channel
+            //     .from(tm_results_original)
+            //     .concat(
+            //         tm_results_original.map {
+            //             [it[0], file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb")]
+            //         }.filter { it[1].exists() }
+            //     )
+            //     .set { tm_results } 
             
+
+            // Debug the combined channel
+            tm_results.view {
+                println("Combined TM results: ${it}")
+            }
+                        
             // tm_results.map { 
             //     [
             //         it[0], 
@@ -217,17 +270,39 @@ workflow {
 
             // tm_inputs.map { 
             //     [
-            //         it[0], // Q96SW2
-            //         file("${params.PDBpath}/${it[1][0].name.split('\\.')[1].substring(1,3)}/${it[1][0].name.split('\\.')[1]}.pdb") // Construct the PDB file path
-            //     ]
+            //         it[0], 
+            //         file("${params.PDBpath}/${it[1][0].name.split('\\.')[1].substring(1,3)}/${it[1][0].name.split('\\.')[1]}.pdb") 
             // }.filter { it[1].exists() } // Ensure the PDB file exists
             // .set { mapped_results }
 
-            tm_results.view{
-                println("Mapped results: ${it}")
-            }
+            // tm_results.view{
+            //     println("Mapped results: ${it}")
+            // }
+
+            // runMasif(tm_results)
+
 
             runMasif(tm_results)
+                .set { masif_results }
+            
+            masif_results.view{
+                println("Masif results: ${it}")
+            }
+
+            runPesto(tm_results)
+                .set { pesto_results }
+
+            pesto_results.view{
+                println("Pesto results: ${it}")
+            }
+
+            masif_results
+                .combine(pesto_results)
+                .map { [AF, uniprot_id, it[0], it[1]] }
+                .set { add_potential_inputs }
+
+            addPotentialToPdb(add_potential_inputs)
+                .view()
         }
     
     } else if (inputFile.name.endsWith('.csv')) {
@@ -244,7 +319,11 @@ workflow {
         println("Unsupported file type: ${inputFile.name}")
         exit 1
     }
-    runPesto(tm_results)
+    // runPesto(tm_results)
+
+
+    // addPotentialToPdb(AF, uniprot_id, runMasif.out.masif[1], runPesto.out.pesto[1])
+    addPotentialToPdb.out.view()
 }
         
         // pdb_id.map{ [

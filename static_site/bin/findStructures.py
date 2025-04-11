@@ -26,5 +26,6 @@ if __name__ == '__main__':
     with open("pdb_chain.txt", "w") as fh:
         for pdb_c in df['PDB_CHAIN'].tolist():
             fh.write(f"{args.uid},{pdb_c}\n")
+        fh.write(f"{args.uid},AF-{args.uid}\n")
 
 

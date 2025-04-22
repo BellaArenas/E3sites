@@ -53,7 +53,7 @@ if __name__ == '__main__':
         pdb, chain = model.split('_')
         print('PDB, chain:', pdb, chain)
         #masif_src = [f'{Path_masif}/{pdb}{chain}_{chain}/pointcloud.pdb']
-        masif_src = Path_masif
+        masif_src = [Path_masif]
         #pesto_ppi_src = f'{Path_pesto[1]}/{pdb}_{chain}_i0.pdb'
         pesto_ppi_src = Path_pesto
         print(f'Using pesto source: {pesto_ppi_src}')
@@ -63,9 +63,7 @@ if __name__ == '__main__':
     #     os.system(f'cp {src_pdb} {model}.add_masif.pdb') # still create a structure for downstream, but won't have MASIF cloud
     #     exit(0)
             
-    # combined = parsePDB(src_pdb, model=1)
-    combined = parsePDB(pdb, chain = chain, model=1, filename=src_pdb)
-    #combined = parsePDB(src_pdb, model=1, filename=src_pdb)
+    combined = parsePDB(src_pdb, model=1)
 
     combined = combined.select('not element H').toAtomGroup()
     
@@ -91,24 +89,71 @@ if __name__ == '__main__':
             
         
     # add MASIF point clouds
+    # chids_in_main = np.unique(combined.getChids())
+    # new_chid = ord('A')
+    # while chr(new_chid) in chids_in_main:
+    #     new_chid += 1
+    # # new_chid = chr(new_chid)
+    
+    # for i in range(len(masif_src)):
+    #     if not os.path.isfile(masif_src[i]): 
+    #         continue
+    #     coordPDB = parsePDB(masif_src[i])
+    #     natoms = len(coordPDB)
+
+    #     coordPDB.setChids(chr(new_chid))
+    #     masif_resnums = np.arange(1, natoms+1) /10000
+    #     masif_resnums = masif_resnums.astype(int) + 1
+    #     coordPDB.setResnums(masif_resnums)
+    #     combined = combined + coordPDB
+    #     new_chid += 1
+
+    # outpdb = f'{model}.add_masif.pdb'
+
+
+        # Add MASIF point clouds
     chids_in_main = np.unique(combined.getChids())
     new_chid = ord('A')
     while chr(new_chid) in chids_in_main:
         new_chid += 1
-    # new_chid = chr(new_chid)
+    
+    masif_added = False  # Track if any MaSIF point clouds were added
     
     for i in range(len(masif_src)):
         if not os.path.isfile(masif_src[i]): 
+            print(f"Warning: MaSIF source file not found: {masif_src[i]}")
             continue
-        coordPDB = parsePDB(masif_src[i])
-        natoms = len(coordPDB)
-
-        coordPDB.setChids(chr(new_chid))
-        masif_resnums = np.arange(1, natoms+1) /10000
-        masif_resnums = masif_resnums.astype(int) + 1
-        coordPDB.setResnums(masif_resnums)
-        combined = combined + coordPDB
-        new_chid += 1
-
+        try:
+            coordPDB = parsePDB(masif_src[i])
+            natoms = len(coordPDB)
+    
+            if natoms == 0:
+                print(f"Warning: MaSIF source file {masif_src[i]} has no atoms. Skipping.")
+                continue
+    
+            coordPDB.setChids(chr(new_chid))
+            masif_resnums = np.arange(1, natoms + 1) / 10000
+            masif_resnums = masif_resnums.astype(int) + 1
+            coordPDB.setResnums(masif_resnums)
+            combined = combined + coordPDB
+            new_chid += 1
+            masif_added = True  # Mark that MaSIF was successfully added
+        except Exception as e:
+            print(f"Error: Failed to process MaSIF source file {masif_src[i]}: {e}")
+    
+    # Check if MaSIF was added
+    if not masif_added:
+        print(f"Warning: No MaSIF point clouds were added to the structure for model {model}.")
+        print(f"Creating a copy of the original structure as {model}.add_masif.pdb for downstream compatibility.")
+        os.system(f'cp {src_pdb} {model}.add_masif.pdb')
+        sys.exit(0)
+    
+    # Verify that the output structure is different from the original
+    if len(combined) == len(parsePDB(src_pdb, model=1)):
+        print(f"Error: The output structure is identical to the original structure for model {model}.")
+        sys.exit(1)
+    
+    # Write the output PDB file
     outpdb = f'{model}.add_masif.pdb'
     writePDB(outpdb, combined, hybrid36=True)
+    print(f"Output PDB file written: {outpdb}")

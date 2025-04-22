@@ -116,12 +116,11 @@ process runTMalign {
 }
 
 process addPotentialToPdb {
-    debug true
 
     publishDir "${params.outdir}/${params.runname}/addPotentialToPdb/${model}", mode: 'copy'
     
     input:
-        tuple val (model), val(original), val (masif), val (pesto)
+        tuple val(model), path(original), path(masif), path(pesto)
 
     output:
         path("${model}.add_masif.pdb")
@@ -375,17 +374,7 @@ workflow {
             }
         }
 
-        // def af_uniprot_id = "AF-${uniprot_id}"
-        // Channel.of([af_uniprot_id, file("${params.AFpath}/AF-${uniprot_id}-F1-model_v3.pdb")])
-        //     .concat(runTMalign.out.tmalign)
-        //     .set { tmalign_results }
-
         boundaries_output
-            // .map { tuple ->
-            //     // Add 'AF-' prefix to the first element of the tuple
-            //     def updated_id = "AF-${tuple[0]}"
-            //     [updated_id, tuple[1]]
-            // }
             .concat(runTMalign.out.tmalign)
             .set { tmalign_results }
 

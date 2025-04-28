@@ -149,22 +149,6 @@ process checkBoundaries {
         """
 }
 
-// process checkBoundaries {
-//     publishDir "${params.outdir}/${params.runname}/checkBoundaries/${uniprot_id}_${boundaries}", mode: 'copy', pattern: "${uniprot_id}_${boundaries}.pdb"
-//     input:
-//         tuple val(uniprot_id), path(AF_file), val(boundaries)
-
-//     output:
-//         tuple val(uniprot_id), path("${uniprot_id}.pdb"), emit: subset_pdb
-//         path("${uniprot_id}_${boundaries}.pdb"), emit: subset_pdb_boundaries
-
-//     script:
-//         """
-//         checkBoundaries.py --uniprot_id $uniprot_id --AF_file $AF_file --boundaries $boundaries --output_file ${uniprot_id}_${boundaries}.pdb
-//         ln -s ${uniprot_id}_${boundaries}.pdb ${uniprot_id}.pdb
-//         """
-// }
-
 def extractIdFromPath(path) {
     def basename = path.toString().tokenize('/')[-1]
     
@@ -183,10 +167,10 @@ def isAF(id) {
     def matcher = (id =~ /([OPQ][0-9][A-Z0-9]{3}[0-9]|A0A[A-Z0-9]{7})/)
     
     if (matcher) {
-        return ["${matcher[0][1]}", true] // It's a PDB id, not an AlphaFold ID
+        return ["${matcher[0][1]}", true]
     } else if (id.startsWith('AF-')) {
         def parts = id.tokenize('-')
-        return [parts[1], true] // It's AlphaFold
+        return [parts[1], true] 
     } else {
         return [id, false] // fallback if needed
     }
@@ -208,7 +192,7 @@ workflow {
         (uniprot_id, AF) = extractIdFromPath(inputFile.toString())
         println("Extracted Workflow ID: ${uniprot_id}")
         println("Is AlphaFold: ${AF}")
-    // Ensure AF is checked only if it has been defined
+
         if (AF) {
             findStructures(uniprot_id, params.structAvailTable)
                 .splitCsv()
@@ -281,7 +265,7 @@ workflow {
 
             runPesto(tmalign_results)
                 .map { result ->
-                def pestoFile = result[1] // The file path
+                def pestoFile = result[1]
                 def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
                 [
                     sampleID, // Extracted sample ID (e.g., 8cvp_B)
@@ -309,38 +293,22 @@ workflow {
         }
     
     } else if (inputFile.name.endsWith('.csv')) {
-        // def uniprot_id = null
-        // def AF = false // Initialize AF to avoid "No such variable" error
-
-        // (uniprot_id, AF) = isAF(inputFile.toString())
-        // println("Extracted Workflow ID: ${uniprot_id}")
-        // println("Is AlphaFold: ${AF}")
-        // if (AF){
-        //     Channel
-        //     .fromPath(inputFile)
-        //     .splitCsv(skip: 1)
-        //     .map{
-        //         [it[0], 
-        //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
-        //         it[1] ]
-        //     }
-        //     .set { csv_channel }
 
         Channel
             .fromPath(inputFile)
-            .splitCsv(skip: 1) // Skip the header row
+            .splitCsv(skip: 1) 
             .map { row ->
                 def (uniprot_id, is_af) = isAF(row[0])
                 [uniprot_id, row[1], is_af]
             }
-            .set { csv_branches } // Assign the result of branch() to a variable
+            .set { csv_branches } 
         
         csv_branches
             .branch {
-                af: it[2] == true // AlphaFold entries
-                pdb: it[2] != true  // Non-AlphaFold entries
+                af: it[2] == true 
+                pdb: it[2] != true  
             }
-            .set { csv_branches } // Assign the result of branch() to a variable
+            .set { csv_branches } 
 
         if (DEBUG) {
             csv_branches.af.view { println "AlphaFold entries 1: ${it}" }
@@ -473,110 +441,3 @@ workflow {
     // addPotentialToPdb.out.view()
 }
         
-        // pdb_id.map{ [
-        //         it[0], 
-        //         file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
-        //         ] 
-        //     }.filter{ it[1].exists() }
-        //     .groupTuple()
-        //     .set{ pdb_file }
-        
-        // pdb_file.map{ [
-        //         it[0], 
-        //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
-        //         it[1] 
-        //         ] 
-        //     }.filter{ it[1].exists() }
-        //     .set{ tm_inputs }
-        
-        
-
-    
-
-    // runTMalign(tm_inputs)
-    //     .map{ [it[0].simpleName.split("_")[0], it] }
-    //     .set{ tm_results }
-
-    // runMasif(Channel.of([uniprot_id, inputFile]))
-    // runPesto(Channel.of([uniprot_id, inputFile]))
-
-    // //join pesto and masif results to be used as input for addPotentialToPdb
-    // // masif_pesto_files.view()
-    // addPotentialToPdb(uniprot_id, runMasif.out, runPesto.out)
-    // // addPotentialToPdb.out.view()
-
-    // extract the Uniprot IDs from the input file
-    
-
-
-    // afDoms = Channel.fromPath(params.mxmdAttemptedDomain).splitCsv()
-
-    // afDoms.map{ l -> [
-    //     "${l[0]}-D${l[1]}".toString(),
-    //      file("${params.AFpath}/AF-${l[0]}-F1-model_v3.pdb"),
-    // ]}.set{ af_full_files }
-
-    // af_full_files.view()
-
-
-
-    // // get a list of PDB IDs based on transfer_af2pdb.nf
-    // transfer_af2pdb()
-    // transfer_af2pdb.out.set{ PDBtransferTable }
-
-
-    // pdbIDs = PDBtransferTable.splitCsv(header: true, sep: '\t').map{ "${it.PDB_CHAIN}" }.unique()
-
-    // // ** if any pdbIDs have no MaSIF or Pesto data, run them **
-    // // now do not check that AF files always exists, need to ensure manually
-
-    // pdbIDs.map{ [ it, it.substring(0, 4) + it.substring(5, 6) + "_" + it.substring(5, 6)] }
-    //     .map{ [
-    //         it[0], 
-    //         file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb"),
-    //         file("${params.masifPath}/${it[1]}/pointcloud.pdb") 
-    //         ] }.set{ pdb_masif_files }
-    // afDoms.map{ l -> [ 
-    //     "${l[0]}-D${l[1]}".toString(),
-    //     file("${params.AFdompath}/AF-${l[0]}-V3-domain${l[1]}.pdb"),
-    //     file("${params.masifPath}/${l[0]}-domain${l[1]}_A/pointcloud.pdb")
-    //     ] }.set{ af_masif_files }
-
-    // af_masif_files.concat(pdb_masif_files)
-    //     .branch{ 
-    //         exist: it[2].exists() 
-    //         missing: !it[2].exists()
-    //     }.set{ masif_files }
-
-    // pdbIDs.map{ [
-    //     it,
-    //     file("${params.PDBpath}/${it.substring(1,3)}/${it}.pdb"), 
-    //     file("${params.pestoPDBPath}/${it}_i0.pdb")
-    //     ] }.set{ pdb_pesto_files }
-
-    // afDoms.map{ l -> [
-    //     "${l[0]}-D${l[1]}".toString(),
-    //     file("${params.AFdompath}/AF-${l[0]}-V3-domain${l[1]}.pdb"),
-    //     file("${params.pestoAFPath}/${l[0]}/domain${l[1]}/AF-${l[0]}-V3-domain${l[1]}_i0.pdb")
-    // ] }.set{ af_pesto_files }
-
-    // af_pesto_files.concat(pdb_pesto_files)
-    //     .branch{
-    //         exist: it[2].exists()
-    //         missing: !it[2].exists()
-    //     }.set{ pesto_files }
-
-    // // debug
-    // pesto_files.missing.view()
-    // masif_files.missing.view()
-
-    // runMasif( masif_files.missing.map{ [it[0], it[1]] } )
-    // runPesto( pesto_files.missing.map{ [it[0], it[1]] } )
-
-    // masif_files.exist.map{ [it[0], it[2]] }.concat(runMasif.out).set{ masif_files_complete }
-    // pesto_files.exist.map{ [it[0], it[2]] }.concat(runPesto.out).set{ pesto_files_complete }
-    
-    // masif_files_complete.view()
-    // pesto_files_complete.view()
-    // af_full_files.view()
-

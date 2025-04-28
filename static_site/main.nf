@@ -427,17 +427,6 @@ workflow {
             combined_channel.view { println "Combined entries: ${it}" }
         }
 
-
-        //     boundaries_output
-        //         .concat(runTMalign.out.tmalign)
-        //         .set { tmalign_results }
-
-        //     if (DEBUG) {
-        //         tmalign_results.view {
-        //         println("Combined TMAlign results: ${it}")
-        //         }
-        //     }
-
         runMasif(combined_channel)
             .set { masif_results }
         
@@ -447,100 +436,34 @@ workflow {
             }
         }
 
-        //     runPesto(tmalign_results)
-        //         .map { result ->
-        //         def pestoFile = result[1] // The file path
-        //         def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
-        //         [
-        //             sampleID, // Extracted sample ID (e.g., 8cvp_B)
-        //             pestoFile // The corresponding file path
-        //         ]
-        //     }.set { pesto_results }
+        runPesto(combined_channel)
+            .map { result ->
+            def pestoFile = result[1] // The file path
+            def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
+            [
+                sampleID, // Extracted sample ID (e.g., 8cvp_B)
+                pestoFile // The corresponding file path
+            ]
+        }.set { pesto_results }
+        
+        if (DEBUG) {
+            pesto_results.view {
+            println("Pesto results: ${it}")
+            }
+        }
+
+        masif_results
+            .join(pesto_results)
+            .set { add_potential_inputs }
+
+        if (DEBUG) {
+            add_potential_inputs.view {
+            println("Add Potential inputs: ${it}")
+            }
+        }
             
-        //     if (DEBUG) {
-        //         pesto_results.view {
-        //         println("Pesto results: ${it}")
-        //         }
-        //     }
-
-        //     masif_results
-        //         .join(pesto_results)
-        //         .set { add_potential_inputs }
-
-        //     if (DEBUG) {
-        //         add_potential_inputs.view {
-        //         println("Add Potential inputs: ${it}")
-        //         }
-        //     }
-            
-        //     addPotentialToPdb(add_potential_inputs)
-        // }
-        // else {
-        //     Channel
-        //     .fromPath(inputFile)
-        //     .splitCsv(skip: 1)
-        //     .set { csv_channel }
-        //     if (DEBUG) {
-        //         csv_channel.view{
-        //             println("CSV channel: ${it}")
-        //         }
-        //     }
-
-        //     csv_channel
-        //         .map { tuple -> 
-        //             def pdb_id = "${tuple[0]}_${tuple[1]}" // Combine [0] and [1] with an underscore
-        //             [pdb_id] // Return the new format as a single-element tuple
-        //         }
-        //         .map { [
-        //             it[0], 
-        //             file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") // the PDB single chain structure
-        //         ] }
-        //         .view { println("Mapped PDB ID: ${it[1]}") }
-        //         .set({ tmalign_results })
-
-        //     if (DEBUG) {
-        //         tmalign_results.view {
-        //             println("PDB files: ${it}")
-        //         }
-        //     }
-
-        //     runMasif(tmalign_results)
-        //         .set { masif_results }
-            
-        //     if (DEBUG) {
-        //         masif_results.view{
-        //         println("Masif results: ${it}")
-        //         }
-        //     }
-
-        //     runPesto(tmalign_results)
-        //         .map { result ->
-        //         def pestoFile = result[1] // The file path
-        //         def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
-        //         [
-        //             sampleID, // Extracted sample ID (e.g., 8cvp_B)
-        //             pestoFile // The corresponding file path
-        //         ]
-        //     }.set { pesto_results }
-            
-        //     if (DEBUG) {
-        //         pesto_results.view {
-        //         println("Pesto results: ${it}")
-        //         }
-        //     }
-
-        //     masif_results
-        //         .join(pesto_results)
-        //         .set { add_potential_inputs }
-
-        //     if (DEBUG) {
-        //         add_potential_inputs.view {
-        //         println("Add Potential inputs: ${it}")
-        //         }
-        //     }
-            
-        //     addPotentialToPdb(add_potential_inputs)
-        //}
+        addPotentialToPdb(add_potential_inputs)
+        
     } else {
         println("Unsupported file type: ${inputFile.name}")
         exit 1

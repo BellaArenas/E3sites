@@ -357,18 +357,18 @@ workflow {
                     boundaries
                 ]
             }
+            .filter { it[1].exists() }
             .set { af_channel }
 
         // Handle non-AlphaFold entries
         csv_branches.pdb
             .map { row ->
-                def (uniprot_id, chain) = [row[0], row[1]]
+                def (pdb_id, chain) = [row[0], row[1]]
                 [
-                    uniprot_id,
-                    file("${params.PDBpath}/${uniprot_id.substring(1, 3)}/${uniprot_id}.pdb"), // PDB structure
-                    chain
-                ]
+                    pdb_id,
+                    file("${params.PDBpath}/${pdb_id.substring(1, 3)}/${pdb_id}_${chain}.pdb")                ]
             }
+            .filter{ it[1].exists() }
             .set { pdb_channel }
 
         // Debugging outputs
@@ -419,89 +419,14 @@ workflow {
             runTMalign.out.tmalign.view { println "TMAlign results from AlphaFold: ${it}" }
         }
 
-        // // Combine AlphaFold and non-AlphaFold channels for further processing
-        // af_channel.concat(pdb_channel)
-        //     .set { combined_channel }
+        // Combine AlphaFold and non-AlphaFold channels for further processing
+        pdb_channel.concat(runTMalign.out.tmalign)
+            .set { combined_channel }
 
-        // if (DEBUG) {
-        //     combined_channel.view { println "Combined entries: ${it}" }
-        // }
+        if (DEBUG) {
+            combined_channel.view { println "Combined entries: ${it}" }
+        }
 
-        
-        
-
-
-
-        //     if (DEBUG) {
-        //         csv_channel.view{
-        //             println("CSV channel: ${it}")
-        //         }
-        //     }
-        
-        //     checkBoundaries(csv_channel)
-
-        //     checkBoundaries.out.subset_pdb
-        //         .set { boundaries_output }
-
-        //     if (DEBUG) {
-        //         boundaries_output.view {
-        //             println("Boundaries Output: ${it}")
-        //         }
-        //     }
-
-        //     boundaries_output
-        //         .map { tuple -> 
-        //             tuple[0] // Extract the UniProt ID
-        //         }
-        //         .set { uniprot_id }
-
-        //     if (DEBUG) {
-        //         uniprot_id.view {
-        //             println("UniProt ID: ${it}")
-        //         }
-        //     }
-
-        //     findStructures(uniprot_id, params.structAvailTable)
-        //         .splitCsv()
-        //         .set { pdb_id }
-
-        //     if (DEBUG) {
-        //         pdb_id.view {
-        //             println("PDB IDs: ${it}")
-        //         }
-        //     }
-
-        //     pdb_id.map { [
-        //             it[0], 
-        //             file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
-        //         ] }
-        //         .filter { it[1].exists() }
-        //         .set { pdb_file }
-
-        //     if (DEBUG) {
-        //         pdb_file.view {
-        //             println("PDB files: ${it}")
-        //         }
-        //     }
-
-        //     pdb_file
-        //         .combine(boundaries_output, by: 0)
-        //         .map { tuple -> 
-        //             [tuple[0], tuple[2], tuple[1]] // Switch the second and third elements
-        //         }
-        //         .set { tm_inputs }
-            
-        //     if (DEBUG) {
-        //         tm_inputs.view { println("TMAlign Inputs: ${it}") }
-        //     }
-
-        //     runTMalign(tm_inputs)
-
-        //     if (DEBUG) {
-        //         runTMalign.out.tmalign.view{
-        //         println("TMAlign results: ${it}")
-        //         }
-        //     }
 
         //     boundaries_output
         //         .concat(runTMalign.out.tmalign)
@@ -513,14 +438,14 @@ workflow {
         //         }
         //     }
 
-        //     runMasif(tmalign_results)
-        //         .set { masif_results }
-            
-        //     if (DEBUG) {
-        //         masif_results.view{
-        //         println("Masif results: ${it}")
-        //         }
-        //     }
+        runMasif(combined_channel)
+            .set { masif_results }
+        
+        if (DEBUG) {
+            masif_results.view{
+            println("Masif results: ${it}")
+            }
+        }
 
         //     runPesto(tmalign_results)
         //         .map { result ->

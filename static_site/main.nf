@@ -70,6 +70,7 @@ process runPesto {
 }
 
 process findStructures {
+    debug true
     input:
         val uniprot_id
         path structAvailTable
@@ -132,7 +133,9 @@ process addPotentialToPdb {
 }
 
 process checkBoundaries {
-    publishDir "${params.outdir}/${params.runname}/checkBoundaries/${uniprot_id}_${boundaries}", mode: 'copy'//, pattern: "${uniprot_id}.pdb"
+    publishDir "${params.outdir}/${params.runname}/checkBoundaries/${uniprot_id}", mode: 'copy'//, pattern: "${uniprot_id}.pdb"
+    debug true
+    
     input:
         tuple val(uniprot_id), path(AF_file), val(boundaries)
 
@@ -162,7 +165,7 @@ process checkBoundaries {
 //         """
 // }
 
-def extractId(path) {
+def extractIdFromPath(path) {
     def basename = path.toString().tokenize('/')[-1]
     
     def matcher = (basename =~ /([OPQ][0-9][A-Z0-9]{3}[0-9]|A0A[A-Z0-9]{7})/)
@@ -176,6 +179,20 @@ def extractId(path) {
     }
 }
 
+def isAF(id) {
+    def matcher = (id =~ /([OPQ][0-9][A-Z0-9]{3}[0-9]|A0A[A-Z0-9]{7})/)
+    
+    if (matcher) {
+        return ["${matcher[0][1]}", true] // It's a PDB id, not an AlphaFold ID
+    } else if (id.startsWith('AF-')) {
+        def parts = id.tokenize('-')
+        return [parts[1], true] // It's AlphaFold
+    } else {
+        return [id, false] // fallback if needed
+    }
+}
+
+
 workflow {
     DEBUG = true
     inputFile = file(params.input)
@@ -188,7 +205,7 @@ workflow {
         def uniprot_id = null
         def AF = false // Initialize AF to avoid "No such variable" error
 
-        (uniprot_id, AF) = extractId(inputFile.toString())
+        (uniprot_id, AF) = extractIdFromPath(inputFile.toString())
         println("Extracted Workflow ID: ${uniprot_id}")
         println("Is AlphaFold: ${AF}")
     // Ensure AF is checked only if it has been defined
@@ -292,207 +309,313 @@ workflow {
         }
     
     } else if (inputFile.name.endsWith('.csv')) {
-        def uniprot_id = null
-        def AF = false // Initialize AF to avoid "No such variable" error
+        // def uniprot_id = null
+        // def AF = false // Initialize AF to avoid "No such variable" error
 
-        (uniprot_id, AF) = extractId(inputFile.toString())
-        println("Extracted Workflow ID: ${uniprot_id}")
-        println("Is AlphaFold: ${AF}")
-        if (AF){
-            Channel
+        // (uniprot_id, AF) = isAF(inputFile.toString())
+        // println("Extracted Workflow ID: ${uniprot_id}")
+        // println("Is AlphaFold: ${AF}")
+        // if (AF){
+        //     Channel
+        //     .fromPath(inputFile)
+        //     .splitCsv(skip: 1)
+        //     .map{
+        //         [it[0], 
+        //         file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
+        //         it[1] ]
+        //     }
+        //     .set { csv_channel }
+
+        Channel
             .fromPath(inputFile)
-            .splitCsv(skip: 1)
-            .map{
-                [it[0], 
-                file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
-                it[1] ]
+            .splitCsv(skip: 1) // Skip the header row
+            .map { row ->
+                def (uniprot_id, is_af) = isAF(row[0])
+                [uniprot_id, row[1], is_af]
             }
-            .set { csv_channel }
-
-            if (DEBUG) {
-                csv_channel.view{
-                    println("CSV channel: ${it}")
-                }
-            }
+            .set { csv_branches } // Assign the result of branch() to a variable
         
-            checkBoundaries(csv_channel)
-
-            checkBoundaries.out.subset_pdb
-                .set { boundaries_output }
-
-            if (DEBUG) {
-                boundaries_output.view {
-                    println("Boundaries Output: ${it}")
-                }
+        csv_branches
+            .branch {
+                af: it[2] == true // AlphaFold entries
+                pdb: it[2] != true  // Non-AlphaFold entries
             }
+            .set { csv_branches } // Assign the result of branch() to a variable
 
-            boundaries_output
-                .map { tuple -> 
-                    tuple[0] // Extract the UniProt ID
-                }
-                .set { uniprot_id }
-
-            if (DEBUG) {
-                uniprot_id.view {
-                    println("UniProt ID: ${it}")
-                }
-            }
-
-            findStructures(uniprot_id, params.structAvailTable)
-                .splitCsv()
-                .set { pdb_id }
-
-            if (DEBUG) {
-                pdb_id.view {
-                    println("PDB IDs: ${it}")
-                }
-            }
-
-            pdb_id.map { [
-                    it[0], 
-                    file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
-                ] }
-                .filter { it[1].exists() }
-                .set { pdb_file }
-
-            if (DEBUG) {
-                pdb_file.view {
-                    println("PDB files: ${it}")
-                }
-            }
-
-            pdb_file
-                .combine(boundaries_output, by: 0)
-                .map { tuple -> 
-                    [tuple[0], tuple[2], tuple[1]] // Switch the second and third elements
-                }
-                .set { tm_inputs }
-            
-            if (DEBUG) {
-                tm_inputs.view { println("TMAlign Inputs: ${it}") }
-            }
-
-            runTMalign(tm_inputs)
-
-            if (DEBUG) {
-                runTMalign.out.tmalign.view{
-                println("TMAlign results: ${it}")
-                }
-            }
-
-            boundaries_output
-                .concat(runTMalign.out.tmalign)
-                .set { tmalign_results }
-
-            if (DEBUG) {
-                tmalign_results.view {
-                println("Combined TMAlign results: ${it}")
-                }
-            }
-
-            runMasif(tmalign_results)
-                .set { masif_results }
-            
-            if (DEBUG) {
-                masif_results.view{
-                println("Masif results: ${it}")
-                }
-            }
-
-            runPesto(tmalign_results)
-                .map { result ->
-                def pestoFile = result[1] // The file path
-                def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
-                [
-                    sampleID, // Extracted sample ID (e.g., 8cvp_B)
-                    pestoFile // The corresponding file path
-                ]
-            }.set { pesto_results }
-            
-            if (DEBUG) {
-                pesto_results.view {
-                println("Pesto results: ${it}")
-                }
-            }
-
-            masif_results
-                .join(pesto_results)
-                .set { add_potential_inputs }
-
-            if (DEBUG) {
-                add_potential_inputs.view {
-                println("Add Potential inputs: ${it}")
-                }
-            }
-            
-            addPotentialToPdb(add_potential_inputs)
+        if (DEBUG) {
+            csv_branches.af.view { println "AlphaFold entries 1: ${it}" }
+            csv_branches.pdb.view { println "PDB entries 1: ${it}" }
         }
-        else {
-            Channel
-            .fromPath(inputFile)
-            .splitCsv(skip: 1)
-            .set { csv_channel }
-            if (DEBUG) {
-                csv_channel.view{
-                    println("CSV channel: ${it}")
-                }
-            }
 
-            csv_channel
-                .map { tuple -> 
-                    def pdb_id = "${tuple[0]}_${tuple[1]}" // Combine [0] and [1] with an underscore
-                    [pdb_id] // Return the new format as a single-element tuple
-                }
-                .map { [
-                    it[0], 
-                    file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") // the PDB single chain structure
-                ] }
-                .view { println("Mapped PDB ID: ${it[1]}") }
-                .set({ tmalign_results })
-
-            if (DEBUG) {
-                tmalign_results.view {
-                    println("PDB files: ${it}")
-                }
-            }
-
-            runMasif(tmalign_results)
-                .set { masif_results }
-            
-            if (DEBUG) {
-                masif_results.view{
-                println("Masif results: ${it}")
-                }
-            }
-
-            runPesto(tmalign_results)
-                .map { result ->
-                def pestoFile = result[1] // The file path
-                def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
+        // Handle AlphaFold entries by running findStructures process
+        csv_branches.af
+            .map { row ->
+                def (uniprot_id, boundaries) = [row[0], row[1]]
                 [
-                    sampleID, // Extracted sample ID (e.g., 8cvp_B)
-                    pestoFile // The corresponding file path
+                    uniprot_id,
+                    file("${params.AFpath}/AF-${uniprot_id}-F1-model_v3.pdb"), // AlphaFold structure
+                    boundaries
                 ]
-            }.set { pesto_results }
-            
-            if (DEBUG) {
-                pesto_results.view {
-                println("Pesto results: ${it}")
-                }
             }
+            .set { af_channel }
 
-            masif_results
-                .join(pesto_results)
-                .set { add_potential_inputs }
-
-            if (DEBUG) {
-                add_potential_inputs.view {
-                println("Add Potential inputs: ${it}")
-                }
+        // Handle non-AlphaFold entries
+        csv_branches.pdb
+            .map { row ->
+                def (uniprot_id, chain) = [row[0], row[1]]
+                [
+                    uniprot_id,
+                    file("${params.PDBpath}/${uniprot_id.substring(1, 3)}/${uniprot_id}.pdb"), // PDB structure
+                    chain
+                ]
             }
-            
-            addPotentialToPdb(add_potential_inputs)
+            .set { pdb_channel }
+
+        // Debugging outputs
+        if (DEBUG) {
+            af_channel.view { println "AlphaFold entries 2: ${it}" }
+            pdb_channel.view { println "Non-AlphaFold entries 2: ${it}" }
         }
+           // Pass the combined channel to downstream processes
+        checkBoundaries(af_channel)
+            .set { boundaries_output }
+
+        if (DEBUG) {
+            boundaries_output.view { println "Boundaries Output: ${it}" }
+        }
+
+        boundaries_output
+            .map { tuple -> 
+                tuple[0] // Extract the UniProt ID
+            }
+            .set {extracted_uniprot_id }
+
+        findStructures(extracted_uniprot_id, params.structAvailTable)
+            .splitCsv()
+            .set { af_pdb_id }
+
+        if (DEBUG) {
+            af_pdb_id.view { println "PDB IDs from AlphaFold: ${it}" }
+        }
+
+        boundaries_output
+            .combine(af_pdb_id, by: 0)
+            .map { tuple -> 
+                [
+                    tuple[0], // UniProt ID
+                    tuple[1],
+                    file("${params.PDBpath}/${tuple[2].substring(1, 3)}/${tuple[2]}.pdb") 
+                ]
+            }
+            .set { af_tm_inputs }
+
+        if (DEBUG) {
+            af_tm_inputs.view { println "TM Inputs: ${it}" }
+        }
+
+        runTMalign(af_tm_inputs)
+
+        if (DEBUG) {
+            runTMalign.out.tmalign.view { println "TMAlign results from AlphaFold: ${it}" }
+        }
+
+        // // Combine AlphaFold and non-AlphaFold channels for further processing
+        // af_channel.concat(pdb_channel)
+        //     .set { combined_channel }
+
+        // if (DEBUG) {
+        //     combined_channel.view { println "Combined entries: ${it}" }
+        // }
+
+        
+        
+
+
+
+        //     if (DEBUG) {
+        //         csv_channel.view{
+        //             println("CSV channel: ${it}")
+        //         }
+        //     }
+        
+        //     checkBoundaries(csv_channel)
+
+        //     checkBoundaries.out.subset_pdb
+        //         .set { boundaries_output }
+
+        //     if (DEBUG) {
+        //         boundaries_output.view {
+        //             println("Boundaries Output: ${it}")
+        //         }
+        //     }
+
+        //     boundaries_output
+        //         .map { tuple -> 
+        //             tuple[0] // Extract the UniProt ID
+        //         }
+        //         .set { uniprot_id }
+
+        //     if (DEBUG) {
+        //         uniprot_id.view {
+        //             println("UniProt ID: ${it}")
+        //         }
+        //     }
+
+        //     findStructures(uniprot_id, params.structAvailTable)
+        //         .splitCsv()
+        //         .set { pdb_id }
+
+        //     if (DEBUG) {
+        //         pdb_id.view {
+        //             println("PDB IDs: ${it}")
+        //         }
+        //     }
+
+        //     pdb_id.map { [
+        //             it[0], 
+        //             file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
+        //         ] }
+        //         .filter { it[1].exists() }
+        //         .set { pdb_file }
+
+        //     if (DEBUG) {
+        //         pdb_file.view {
+        //             println("PDB files: ${it}")
+        //         }
+        //     }
+
+        //     pdb_file
+        //         .combine(boundaries_output, by: 0)
+        //         .map { tuple -> 
+        //             [tuple[0], tuple[2], tuple[1]] // Switch the second and third elements
+        //         }
+        //         .set { tm_inputs }
+            
+        //     if (DEBUG) {
+        //         tm_inputs.view { println("TMAlign Inputs: ${it}") }
+        //     }
+
+        //     runTMalign(tm_inputs)
+
+        //     if (DEBUG) {
+        //         runTMalign.out.tmalign.view{
+        //         println("TMAlign results: ${it}")
+        //         }
+        //     }
+
+        //     boundaries_output
+        //         .concat(runTMalign.out.tmalign)
+        //         .set { tmalign_results }
+
+        //     if (DEBUG) {
+        //         tmalign_results.view {
+        //         println("Combined TMAlign results: ${it}")
+        //         }
+        //     }
+
+        //     runMasif(tmalign_results)
+        //         .set { masif_results }
+            
+        //     if (DEBUG) {
+        //         masif_results.view{
+        //         println("Masif results: ${it}")
+        //         }
+        //     }
+
+        //     runPesto(tmalign_results)
+        //         .map { result ->
+        //         def pestoFile = result[1] // The file path
+        //         def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
+        //         [
+        //             sampleID, // Extracted sample ID (e.g., 8cvp_B)
+        //             pestoFile // The corresponding file path
+        //         ]
+        //     }.set { pesto_results }
+            
+        //     if (DEBUG) {
+        //         pesto_results.view {
+        //         println("Pesto results: ${it}")
+        //         }
+        //     }
+
+        //     masif_results
+        //         .join(pesto_results)
+        //         .set { add_potential_inputs }
+
+        //     if (DEBUG) {
+        //         add_potential_inputs.view {
+        //         println("Add Potential inputs: ${it}")
+        //         }
+        //     }
+            
+        //     addPotentialToPdb(add_potential_inputs)
+        // }
+        // else {
+        //     Channel
+        //     .fromPath(inputFile)
+        //     .splitCsv(skip: 1)
+        //     .set { csv_channel }
+        //     if (DEBUG) {
+        //         csv_channel.view{
+        //             println("CSV channel: ${it}")
+        //         }
+        //     }
+
+        //     csv_channel
+        //         .map { tuple -> 
+        //             def pdb_id = "${tuple[0]}_${tuple[1]}" // Combine [0] and [1] with an underscore
+        //             [pdb_id] // Return the new format as a single-element tuple
+        //         }
+        //         .map { [
+        //             it[0], 
+        //             file("${params.PDBpath}/${it[0].substring(1,3)}/${it[0]}.pdb") // the PDB single chain structure
+        //         ] }
+        //         .view { println("Mapped PDB ID: ${it[1]}") }
+        //         .set({ tmalign_results })
+
+        //     if (DEBUG) {
+        //         tmalign_results.view {
+        //             println("PDB files: ${it}")
+        //         }
+        //     }
+
+        //     runMasif(tmalign_results)
+        //         .set { masif_results }
+            
+        //     if (DEBUG) {
+        //         masif_results.view{
+        //         println("Masif results: ${it}")
+        //         }
+        //     }
+
+        //     runPesto(tmalign_results)
+        //         .map { result ->
+        //         def pestoFile = result[1] // The file path
+        //         def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
+        //         [
+        //             sampleID, // Extracted sample ID (e.g., 8cvp_B)
+        //             pestoFile // The corresponding file path
+        //         ]
+        //     }.set { pesto_results }
+            
+        //     if (DEBUG) {
+        //         pesto_results.view {
+        //         println("Pesto results: ${it}")
+        //         }
+        //     }
+
+        //     masif_results
+        //         .join(pesto_results)
+        //         .set { add_potential_inputs }
+
+        //     if (DEBUG) {
+        //         add_potential_inputs.view {
+        //         println("Add Potential inputs: ${it}")
+        //         }
+        //     }
+            
+        //     addPotentialToPdb(add_potential_inputs)
+        //}
     } else {
         println("Unsupported file type: ${inputFile.name}")
         exit 1

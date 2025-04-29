@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 
 import argparse
-from prody import parsePDB, LOGGER, writePDB
+from prody import parsePDB, writePDB
+import shutil
 import sys
 
 def check_boundaries(pdb_file, boundaries):
@@ -55,16 +56,30 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Check if boundaries are valid for a given protein and subset the protein.")
     parser.add_argument("--uniprot_id", required=True, help="Uniprot ID of the protein.")
     parser.add_argument("--AF_file", required=True, help="Path to the AlphaFold PDB file.")
-    parser.add_argument("--boundaries", required=True, help="Boundaries to check in the format start-end.")
+    parser.add_argument("--boundaries", required=True, help="Boundaries to check in the format start-end or 'all'.")
     parser.add_argument("--output_file", required=True, help="Path to save the subsetted PDB file.")
     args = parser.parse_args()
+
+    # Handle 'all' boundaries
+    if args.boundaries.lower() == "all":
+        try:
+            # Copy the entire PDB file to the output file
+            shutil.copy(args.AF_file, args.output_file)
+            print(f"Entire protein copied to {args.output_file}.")
+            sys.exit(0)
+        except FileNotFoundError:
+            print(f"Error: PDB file not found at {args.AF_file}.", file=sys.stderr)
+            sys.exit(1)
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
 
     # Parse boundaries
     try:
         start, end = map(int, args.boundaries.split("-"))
         boundaries = (start, end)
     except ValueError:
-        print(f"Invalid boundaries format: {args.boundaries}. Expected format: start-end.", file=sys.stderr)
+        print(f"Invalid boundaries format: {args.boundaries}. Expected format: start-end or 'all'.", file=sys.stderr)
         sys.exit(1)
 
     # Check boundaries

@@ -10,6 +10,7 @@ nextflow.enable.dsl = 2
 
 
 process runMasif {
+    debug true
     container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/dmasif:nextflow'
     label 'gpu'
     publishDir "${params.outdir}/${params.runname}/masif/" , mode: 'copy'
@@ -34,12 +35,21 @@ process runMasif {
             python3 /root/masif_scripts/masif_site_single.py $pdb A ${tag0}
             """
         }
-        else {
+        else if (pdb.simpleName =~ /^[A-Za-z0-9]{4}_[A-Z]$/) {
             pid = pdb.simpleName.substring(0, 4)
             cid = pdb.simpleName.substring(5, 6)
             tag = "${pid}_${cid}"
+            println "Extracted Masif ID: ${tag}"
             """
             python3 /root/masif_scripts/masif_site_single.py $pdb $cid $pid$cid
+            """
+        }
+        else {
+            tag0 = pdb.simpleName.replaceAll('_', '-')
+            tag = "${tag0}_A"
+            println "Extracted Masif ID: ${tag}"
+            """
+            python3 /root/masif_scripts/masif_site_single.py $pdb A ${tag0}
             """
         }
 
@@ -48,25 +58,44 @@ process runMasif {
 process runPesto {
     container '811989901785.dkr.ecr.us-west-2.amazonaws.com/fzheng/pesto'
     label 'gpu'
-    publishDir "${params.outdir}/${params.runname}/pesto" // change later
+    publishDir "${params.outdir}/${params.runname}/pesto", mode: 'copy'
 
     input:
         tuple val(id), path(pdb)
 
     output:
-        tuple val(id), path("*_i0.pdb"), emit: pesto
+        tuple val(tag), path("${tag}_i0.pdb"), emit: pesto
 
-    shell:
+    script:
     if( pdb.simpleName =~ /AF/ ) {
-        def id = pdb.simpleName.tokenize('-')[1]
-        println "Extracted Pesto UniProt ID: ${id}"
+        tag = pdb.simpleName.tokenize('-')[1]
+        println "Extracted Pesto UniProt ID: ${tag}"
     }
-    '''
-    wd=`realpath $PWD`
+    else if (pdb.simpleName =~ /^[A-Za-z0-9]{4}_[A-Z]$/) {
+        pid = pdb.simpleName.substring(0, 4)
+        cid = pdb.simpleName.substring(5, 6)
+        tag = "${pid}_${cid}"
+        println "Extracted Pesto ID: ${tag}"
+    }
+    else {
+        tag0 = pdb.simpleName.replaceAll('_', '-')
+        tag = "${tag0}_A"
+        println "Extracted Pesto ID: ${tag}"
+    }
+    """
+    # Rename the input PDB file to match the ID
+    cp ${pdb} ${tag}_i0.pdb
+
+    # Define the working directory
+    wd=\$(realpath .)
+
+    # Change to the PeSTo directory and run the Python script
     cd /home/fzheng/PeSTo
-    /home/fzheng/mambaforge/envs/pesto/bin/python3 apply_model.py --data-path $wd
-    cd $wd
-    '''
+    /home/fzheng/mambaforge/envs/pesto/bin/python3 apply_model.py --data-path \$wd/${id}.pdb
+
+    # Return to the working directory
+    cd \$wd
+    """
 }
 
 process findStructures {
@@ -144,23 +173,29 @@ process checkBoundaries {
         //path("${uniprot_id}_${boundaries}.pdb"), emit: subset_pdb_boundaries
 
     script:
-        """
-        checkBoundaries.py --uniprot_id $uniprot_id --AF_file $AF_file --boundaries $boundaries --output_file AF-${uniprot_id}-${boundaries}.pdb
-        """
+    """
+    checkBoundaries.py --uniprot_id $uniprot_id --AF_file $AF_file --boundaries $boundaries --output_file AF-${uniprot_id}-${boundaries}.pdb
+    """
 }
 
 def extractIdFromPath(path) {
-    def basename = path.toString().tokenize('/')[-1]
-    
-    def matcher = (basename =~ /([OPQ][0-9][A-Z0-9]{3}[0-9]|A0A[A-Z0-9]{7})/)
-    
-    if (matcher) {
-        return ["${matcher[0][1]}", true] 
-    } else {
-        // Fallback: extract something ID-like before the first underscore or dash
-        matcher = (basename =~ /^([^-_]+)[-_]/)
-        return [matcher ? matcher[0][1] : null, false]
+    def basename = path.toString().tokenize('/')[-1] // Extract the base name of the file
+
+    // Check for AlphaFold pattern (e.g., AF-Q96SW2.pdb)
+    def afMatcher = (basename =~ /^AF-([A-Za-z0-9]+)\.pdb$/)
+    if (afMatcher) {
+        return ["${afMatcher[0][1]}", true] // Return the UniProt ID and mark as AlphaFold
     }
+
+    // Check for PDB pattern (e.g., 6boy_B.pdb)
+    def pdbMatcher = (basename =~ /^([A-Za-z0-9]{4})_([A-Za-z])\.pdb$/)
+    if (pdbMatcher) {
+        return ["${pdbMatcher[0][1]}_${pdbMatcher[0][2]}", false] // Return PDB ID and chain
+    }
+
+    // Fallback: Use the full base name without the extension
+    def fallbackId = basename.replaceFirst(/\.pdb$/, '') // Remove the .pdb extension
+    return [fallbackId, false] // Return the base name and mark as not AlphaFold
 }
 
 def isAF(id) {
@@ -175,7 +210,6 @@ def isAF(id) {
         return [id, false] // fallback if needed
     }
 }
-
 
 workflow {
     DEBUG = true
@@ -253,44 +287,54 @@ workflow {
                 println("Combined TMAlign results: ${it}")
                 }
             }
-
-            runMasif(tmalign_results)
-                .set { masif_results }
-            
-            if (DEBUG) {
-                masif_results.view{
-                println("Masif results: ${it}")
-                }
-            }
-
-            runPesto(tmalign_results)
-                .map { result ->
-                def pestoFile = result[1]
-                def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
-                [
-                    sampleID, // Extracted sample ID (e.g., 8cvp_B)
-                    pestoFile // The corresponding file path
-                ]
-            }.set { pesto_results }
-            
-            if (DEBUG) {
-                pesto_results.view {
-                println("Pesto resilts: ${it}")
-                }
-            }
-
-            masif_results
-                .join(pesto_results)
-                .set { add_potential_inputs }
-
-            if (DEBUG) {
-                add_potential_inputs.view {
-                println("Add Potential inputs: ${it}")
-                }
-            }
-            
-            addPotentialToPdb(add_potential_inputs)
         }
+        else {
+            tmalign_results = Channel.of([uniprot_id, inputFile])
+
+            if (DEBUG) {
+                tmalign_results.view {
+                println("PDB Input for Masif and Pesto: ${it}")
+                }
+            }
+        }
+
+        runMasif(tmalign_results)
+            .set { masif_results }
+        
+        if (DEBUG) {
+            masif_results.view{
+            println("Masif results: ${it}")
+            }
+        }
+
+        runPesto(tmalign_results)
+            .map { result ->
+            def pestoFile = result[1]
+            def sampleID = pestoFile.name.substring(0, pestoFile.name.indexOf('_i0.pdb')) // Extract the part before '_i0.pdb'
+            [
+                sampleID, // Extracted sample ID (e.g., 8cvp_B)
+                pestoFile // The corresponding file path
+            ]
+        }.set { pesto_results }
+        
+        if (DEBUG) {
+            pesto_results.view {
+            println("Pesto resilts: ${it}")
+            }
+        }
+
+        masif_results
+            .join(pesto_results)
+            .set { add_potential_inputs }
+
+        if (DEBUG) {
+            add_potential_inputs.view {
+            println("Add Potential inputs: ${it}")
+            }
+        }
+        
+        addPotentialToPdb(add_potential_inputs)
+        
     
     } else if (inputFile.name.endsWith('.csv')) {
 
@@ -315,20 +359,20 @@ workflow {
             csv_branches.pdb.view { println "PDB entries 1: ${it}" }
         }
 
-        // Handle AlphaFold entries by running findStructures process
+
         csv_branches.af
             .map { row ->
                 def (uniprot_id, boundaries) = [row[0], row[1]]
                 [
                     uniprot_id,
-                    file("${params.AFpath}/AF-${uniprot_id}-F1-model_v3.pdb"), // AlphaFold structure
+                    file("${params.AFpath}/AF-${uniprot_id}-F1-model_v3.pdb"), 
                     boundaries
                 ]
             }
             .filter { it[1].exists() }
             .set { af_channel }
 
-        // Handle non-AlphaFold entries
+
         csv_branches.pdb
             .map { row ->
                 def (pdb_id, chain) = [row[0], row[1]]
@@ -339,12 +383,12 @@ workflow {
             .filter{ it[1].exists() }
             .set { pdb_channel }
 
-        // Debugging outputs
+
         if (DEBUG) {
             af_channel.view { println "AlphaFold entries 2: ${it}" }
             pdb_channel.view { println "Non-AlphaFold entries 2: ${it}" }
         }
-           // Pass the combined channel to downstream processes
+
         checkBoundaries(af_channel)
             .set { boundaries_output }
 
@@ -375,7 +419,7 @@ workflow {
                     file("${params.PDBpath}/${tuple[2].substring(1, 3)}/${tuple[2]}.pdb") 
                 ]
             }
-            .set { af_tm_inputs }
+            .set { af_tm_inp..uts }
 
         if (DEBUG) {
             af_tm_inputs.view { println "TM Inputs: ${it}" }
@@ -387,8 +431,9 @@ workflow {
             runTMalign.out.tmalign.view { println "TMAlign results from AlphaFold: ${it}" }
         }
 
-        // Combine AlphaFold and non-AlphaFold channels for further processing
-        pdb_channel.concat(runTMalign.out.tmalign)
+        pdb_channel
+            .concat(runTMalign.out.tmalign)
+            .concat(boundaries_output)
             .set { combined_channel }
 
         if (DEBUG) {

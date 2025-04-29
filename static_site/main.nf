@@ -419,7 +419,7 @@ workflow {
                     file("${params.PDBpath}/${tuple[2].substring(1, 3)}/${tuple[2]}.pdb") 
                 ]
             }
-            .set { af_tm_inp..uts }
+            .set { af_tm_inputs }
 
         if (DEBUG) {
             af_tm_inputs.view { println "TM Inputs: ${it}" }

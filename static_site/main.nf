@@ -68,7 +68,8 @@ process runPesto {
 
     script:
     if( pdb.simpleName =~ /AF/ ) {
-        tag = pdb.simpleName.tokenize('-')[1]
+        tag0 = pdb.simpleName.tokenize('-')[1]
+        tag = "${tag0}_A"
         println "Extracted Pesto UniProt ID: ${tag}"
     }
     else if (pdb.simpleName =~ /^[A-Za-z0-9]{4}_[A-Z]$/) {

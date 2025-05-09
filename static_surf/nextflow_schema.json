@@ -22,14 +22,14 @@
                   "schema": "assets/schema_input.json",
                   "description": "Path to comma-separated file containing information about the samples in the experiment (precompute mode), or a single structure to analyze (mae or pdb format; mxmd mode)",
                   "fa_icon": "fas fa-file-csv",
-                  "default": "s3://neomorph-seqera/dynamic-site/inputs/test/site_list.csv"
+                  "default": "s3://neomorph-seqera/static-surf/inputs/static-site-inputs.csv"
               },
               "outdir": {
                   "type": "string",
                   "format": "directory-path",
                   "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
                   "fa_icon": "fas fa-folder-open",
-                  "default": "s3://neomorph-seqera/dynamic-site/outputs/"
+                  "default": "s3://neomorph-seqera/static-surf/outputs/"
               }
           }
       }

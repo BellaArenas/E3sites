@@ -163,19 +163,35 @@ process addPotentialToPdb {
 }
 
 process checkBoundaries {
-    publishDir "${params.outdir}/${params.runname}/checkBoundaries/${uniprot_id}", mode: 'copy'//, pattern: "${uniprot_id}.pdb"
+    publishDir "${params.outdir}/${params.runname}/checkBoundaries/${uniprot_id}", mode: 'copy'
     debug true
     
     input:
         tuple val(uniprot_id), path(AF_file), val(boundaries)
 
     output:
-        tuple val(uniprot_id), path("AF-${uniprot_id}-${boundaries}.pdb"), emit: subset_pdb
-        //path("${uniprot_id}_${boundaries}.pdb"), emit: subset_pdb_boundaries
+        tuple val(uniprot_id), path("AF-${uniprot_id}-${boundaries.replace(';', '_')}.pdb"), emit: subset_pdb
 
     script:
     """
-    checkBoundaries.py --uniprot_id $uniprot_id --AF_file $AF_file --boundaries $boundaries --output_file AF-${uniprot_id}-${boundaries}.pdb
+    checkBoundaries.py --uniprot_id $uniprot_id --AF_file $AF_file --boundaries "$boundaries" --output_file AF-${uniprot_id}-${boundaries.replace(';', '_')}.pdb
+    """
+}
+
+process alignStructures {
+    publishDir "${params.outdir}/${params.runname}/alignStructures/${uniprot_id}", mode: 'copy'//, pattern: "${uniprot_id}.pdb"
+    debug true
+    errorStrategy 'ignore'
+
+    input:
+        tuple val(uniprot_id), path(target_pdb), path(mobile_pdb) // Mobile and target PDB files
+
+    output:
+        tuple val(uniprot_id), path(target_pdb), path("${mobile_pdb.simpleName}.pdb"), emit: aligned_pdbs
+
+    script:
+    """
+    structureAlignment.py --mobile $mobile_pdb --target $target_pdb --output ${mobile_pdb.simpleName}.pdb
     """
 }
 
@@ -213,7 +229,7 @@ def isAF(id) {
 }
 
 workflow {
-    DEBUG = true
+    DEBUG = false
     inputFile = file(params.input)
     println("Input file: ${inputFile}")
     structAvailTable = file(params.structAvailTable)
@@ -245,7 +261,6 @@ workflow {
                     file("${params.PDBpath}/${it[1].substring(1,3)}/${it[1]}.pdb") // the PDB single chain structure
                     ] 
                 }.filter{ it[1].exists() }
-                //.groupTuple()
             .set{ pdb_file }
 
             if (DEBUG) {
@@ -254,13 +269,13 @@ workflow {
                 }
             }
             
-            pdb_file.map{ [
+            pdb_file.map { [
                     it[0], 
                     file("${params.AFpath}/AF-${it[0]}-F1-model_v3.pdb"), // the AF structure
                     it[1] 
-                    ] 
-                }.filter{ it[1].exists() }
-                .set{ tm_inputs }
+                ] 
+            }.filter { it[1].exists() && it[2].exists() } // Check if both [1] and [2] exist
+            .set { tm_inputs }
 
                 
             if (DEBUG) {
@@ -281,6 +296,7 @@ workflow {
 
             Channel.of([af_uniprot_id, file("${params.AFpath}/AF-${uniprot_id}-F1-model_v3.pdb")])
                 .concat(runTMalign.out.tmalign)
+                .filter { it[1].exists() }
                 .set { tmalign_results }
 
             if (DEBUG) {
@@ -316,7 +332,9 @@ workflow {
                 sampleID, // Extracted sample ID (e.g., 8cvp_B)
                 pestoFile // The corresponding file path
             ]
-        }.set { pesto_results }
+        }
+        .filter { it[1].exists() }
+        .set { pesto_results }
         
         if (DEBUG) {
             pesto_results.view {
@@ -420,13 +438,30 @@ workflow {
                     file("${params.PDBpath}/${tuple[2].substring(1, 3)}/${tuple[2]}.pdb") 
                 ]
             }
+            .filter { it[2].exists() }
             .set { af_tm_inputs }
 
         if (DEBUG) {
             af_tm_inputs.view { println "TM Inputs: ${it}" }
         }
 
-        runTMalign(af_tm_inputs)
+        alignStructures(af_tm_inputs)
+            // .map { tuple ->
+            //     [
+            //         tuple[0], // UniProt ID
+            //         tuple[1], // Aligned AlphaFold structure
+            //         tuple[2]  // PDB structure
+            //     ]
+            // }
+            .set { aligned_tm_inputs }
+
+        if (DEBUG) {
+            aligned_tm_inputs.view { println "Aligned TM Inputs: ${it}" }
+        }
+
+        runTMalign(aligned_tm_inputs)
+        // runTMalign(af_tm_inputs)
+
 
         if (DEBUG) {
             runTMalign.out.tmalign.view { println "TMAlign results from AlphaFold: ${it}" }
@@ -458,7 +493,9 @@ workflow {
                 sampleID, // Extracted sample ID (e.g., 8cvp_B)
                 pestoFile // The corresponding file path
             ]
-        }.set { pesto_results }
+        }
+        .filter { it[1].exists() }
+        .set { pesto_results }
         
         if (DEBUG) {
             pesto_results.view {
